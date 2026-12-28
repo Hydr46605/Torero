@@ -1,9 +1,9 @@
 [package]
 name = "torero"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 license = "MIT"
-description = "Unofficial async Rust SDK for Matador bots, with typed HTTP, WebSocket events and an optional command runtime"
+description = "Unofficial Rust SDK for Matador bots with async HTTP, gateway events, command routing and optional WebRTC audio"
 repository = "https://github.com/Hydr46605/Torero"
 readme = "README.md"
 keywords = ["matador", "chat", "bot", "websocket", "async"]
@@ -13,6 +13,9 @@ include = [
     "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
     "docs/**/*.md", "docs/ai-assisted.svg", "assets/brand/*.png", "assets/brand/NOTICE.md",
 ]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["runtime"]
@@ -35,6 +38,7 @@ required-features = ["voice"]
 [dependencies]
 bytes = "1"
 futures-util = { version = "0.3.34", features = ["sink"] }
+httpdate = "1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }

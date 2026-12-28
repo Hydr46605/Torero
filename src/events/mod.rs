@@ -53,14 +53,25 @@ struct Envelope<'a> {
     d: Option<&'a RawValue>,
 }
 
-/// Decode the payload in place. Unknown event names need no owned JSON tree.
+/// Local limit on the `d` object of an interaction, including options and selections.
+pub const MAX_INTERACTION_BYTES: usize = 256 * 1024;
+
+/// Decode a JSON object. Unknown event names need no owned JSON tree.
 pub fn parse_gateway_event(text: &str) -> Result<GatewayEvent> {
-    let frame: Envelope<'_> = serde_json::from_str(text)?;
+    let frame = envelope(text)?;
     decode(&frame)
 }
 
+fn envelope(text: &str) -> Result<Envelope<'_>> {
+    // Serde also accepts positional arrays for structs, but a frame must name its fields.
+    if !text.trim_start().starts_with('{') {
+        return Err(crate::Error::InvalidInput("expected a gateway object"));
+    }
+    Ok(serde_json::from_str(text)?)
+}
+
 pub(super) fn session_event(text: &str) -> Result<GatewayEvent> {
-    let frame: Envelope<'_> = serde_json::from_str(text)?;
+    let frame = envelope(text)?;
     match decode(&frame) {
         Err(error) if frame.t == "INTERACTION" => {
             tracing::warn!(%error, "discarding malformed interaction");
@@ -80,6 +91,9 @@ fn decode(frame: &Envelope<'_>) -> Result<GatewayEvent> {
         "SERVER_CREATE" => server_lifecycle_event(text, GatewayEvent::ServerCreated),
         "SERVER_UPDATE" => server_lifecycle_event(text, GatewayEvent::ServerUpdated),
         "SERVER_DELETE" => server_lifecycle_event(text, GatewayEvent::ServerDeleted),
+        "INTERACTION" if text.len() > MAX_INTERACTION_BYTES => Err(crate::Error::InvalidInput(
+            "interaction payload exceeds 256 KiB",
+        )),
         "INTERACTION" => Ok(GatewayEvent::Interaction(serde_json::from_str(text)?)),
         "MESSAGE_CREATE" => Ok(optional(text, GatewayEvent::MessageCreated)),
         "MESSAGE_UPDATE" => Ok(optional(text, GatewayEvent::MessageUpdated)),

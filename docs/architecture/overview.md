@@ -10,7 +10,8 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Task | Entry point |
 | --- | --- |
 | Identify a bot or inspect commands | `Client::fetch_bot_application`, `fetch_commands` |
-| Register commands | `create_command`, `replace_commands`, `delete_command` |
+| Register commands | `Bot::create_command` for a bound handler, `Client::create_command` for a definition |
+| Replace or remove commands | `replace_commands`, `Client::delete_command` |
 | Answer, edit or withdraw an interaction | `Client::answer_interaction`, `edit_interaction_answer`, `withdraw_interaction_answer` |
 | Read, reply, edit, delete and react | `Client::messages`, `MessagePayload`, `react`, `unreact` |
 | Upload a file, read pins, publish or remove previews | `Client::channel` |
@@ -70,12 +71,27 @@ Registration is a separate, explicit operation. Replacing a command list
 requires selecting a server or the global scope. Starting, probing, reconnecting
 and stopping never register commands. An empty router cannot erase a catalog.
 
-After `READY`, route events through a bounded worker queue. Include queue time
+After `READY`, route interactions through a bounded worker queue. Include queue time
 in the 4.5-second local budget. Reserve one second for the first answer and
 never retry it. Stop accepting work before draining workers on shutdown.
 The transport bounds reads, refuses redirects, limits rate-limit retries and
 redacts tokens and interaction paths. Authorization and deferred work remain
 application responsibilities.
+
+## Local limits and retries
+
+| Boundary | Torero policy |
+| --- | --- |
+| HTTP reads | Up to 1 MiB per response, including chunked responses and error pages |
+| Rate limits | At most three retries for eligible idempotent requests on HTTP 429. An interval above 60 seconds returns the error immediately. |
+| Initial interaction answer | One attempt, at most four seconds and subject to the runtime deadline |
+| Gateway | 2 MiB per WebSocket frame, 8 MiB per assembled message |
+| Interaction | 256 KiB for the JSON `d` object. The live gateway skips oversized interactions without closing the connection. |
+| Channel sends | Ten messages per eight seconds per channel, shared by clones of the same client |
+
+These are SDK limits. Matador can impose stricter limits. `Retry-After` accepts
+seconds or an HTTP date. A missing or malformed header normally falls back to
+one second. Do not automatically repeat a failed write.
 
 ## Verification and distribution
 
@@ -85,10 +101,9 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Use the `.crate` archive attached to the matching GitHub release. Verify the
-file against the attached SHA-256 checksum before unpacking it. Use the
-unpacked directory as a path dependency. A GitHub release is not a crates.io
-publication.
+Install with `cargo add torero@1.1`. To check an archive from a GitHub release,
+verify its SHA-256 against the attached checksum before unpacking it. Use
+the unpacked directory as a path dependency for offline testing.
 
 ## Protocol evidence
 

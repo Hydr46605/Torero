@@ -16,8 +16,13 @@ has escaped, rotate it in the Matador developer portal before investigating.
 - Give the bot only the permissions it needs. Check the current person, channel
   and server before each privileged action. Missing or conflicting IDs are not
   authorization. Treat form values and button arguments as user input.
-- Avoid logging full payloads. Even when credentials are redacted, message
-  content, uploaded files and profile fields may contain private information.
+- Log the event kind, HTTP status and route template instead of serializing
+  payloads. `Debug` on an interaction, reply or message payload omits its
+  contents. Individual fields, standard GET error details and transport-level
+  tracing may still include private data. Keep verbose network logging off.
+- Torero drops oversized interactions before routing. Review the
+  [local limits](docs/architecture/overview.md#local-limits-and-retries)
+  before deciding how much work to queue in your own application.
 - A network error after a write does not prove the write failed. Reconcile the
   result before resending a message, creating another role or replacing commands.
 - Use trusted media inputs. A WebRTC offer advertises an interface address and

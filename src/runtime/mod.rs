@@ -1,5 +1,5 @@
-//! Optional interaction runtime. Use [`crate::Gateway::listen`] directly for
-//! non-interaction events or to supply your own scheduling and reply policy.
+//! Optional interaction runtime. Use [`Bot::with_events`] to observe activity
+//! or [`crate::Gateway::listen`] for your own scheduling and reply policy.
 
 mod bot;
 mod context;

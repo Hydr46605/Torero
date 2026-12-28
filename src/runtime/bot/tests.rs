@@ -9,6 +9,7 @@ use tokio_tungstenite::{WebSocketStream, accept_async};
 use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::events::MAX_INTERACTION_BYTES;
 use crate::prelude::*;
 
 type Socket = WebSocketStream<TcpStream>;
@@ -45,6 +46,32 @@ async fn command(socket: &mut Socket, id: &str, name: &str) {
         "kind":"chat", "name":name, "id":id, "token":"loopback"
     }});
     socket.send(Message::text(frame.to_string())).await.unwrap();
+}
+
+#[tokio::test]
+async fn oversized_interaction_does_not_run_or_interrupt_the_next_command() {
+    let mut router = Router::new();
+    router
+        .chat("ping", "Check", |_| async {
+            Ok(Reply::public_message("Pong"))
+        })
+        .unwrap();
+    let (bot, http, listener) = fixture(router).await;
+    let scenario = async {
+        let mut socket = connected(&listener).await;
+        ready(&mut socket).await;
+        let pong = expected_reply(&http, "2", json!({"content":"Pong"})).await;
+        let frame = json!({"t":"INTERACTION","d":{"kind":"chat","name":"ping",
+            "id":"1","token":"loopback","values":["x".repeat(MAX_INTERACTION_BYTES)]}});
+        socket.send(Message::text(frame.to_string())).await.unwrap();
+        command(&mut socket, "2", "ping").await;
+        pong.wait_until_satisfied().await;
+    };
+    timeout(Duration::from_secs(5), bot.run_until(scenario))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(http.received_requests().await.unwrap().len(), 1);
 }
 
 #[tokio::test]

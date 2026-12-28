@@ -110,6 +110,31 @@ async fn message_creation_does_not_retry_a_non_idempotent_post_after_rate_limiti
 }
 
 #[tokio::test]
+async fn reflected_message_data_stays_out_of_write_errors() {
+    let server = MockServer::start().await;
+    for verb in ["POST", "PATCH"] {
+        Mock::given(method(verb))
+            .respond_with(json_error(403, "private-marker", "message private-marker"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let message = MessagePayload::new("private-marker");
+    let client = contract_client(&server);
+    let channel = matador_id("3");
+    for error in [
+        client.send_message(&channel, &message).await.unwrap_err(),
+        client
+            .edit_message(&channel, &matador_id("2"), &message)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(matches!(error, Error::MatadorApi { status: 403, .. }));
+        assert!(!format!("{error} {error:?}").contains("private-marker"));
+    }
+}
+
+#[tokio::test]
 async fn invalid_message_payloads_are_rejected_before_transport() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

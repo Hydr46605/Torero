@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use reqwest::header::RETRY_AFTER;
-use reqwest::{Method, Response};
+use reqwest::{Method, Response, StatusCode};
 use serde::Serialize;
 
 use crate::error::Result;
@@ -12,8 +12,7 @@ use crate::interactions::InteractionToken;
 pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 const INTERACTION_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_RATE_LIMIT_RETRIES: usize = 3;
-const MAX_RETRY_AFTER_SECONDS: f64 = 60.0;
-const DEFAULT_RATE_LIMIT_DELAY_SECONDS: f64 = 1.0;
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy)]
 pub(crate) struct RequestPolicy {
@@ -112,35 +111,48 @@ impl RequestSpec {
     }
 }
 
-pub(crate) async fn wait_before_retry(response: &Response, route: &'static str, attempt: usize) {
-    let delay = calculate_rate_limit_delay(response);
-    tracing::warn!(
-        route,
-        attempt = attempt + 1,
-        delay_ms = delay.as_millis(),
-        "Matador rate limited the request; retrying"
-    );
-    tokio::time::sleep(delay).await;
-}
-
-fn calculate_rate_limit_delay(response: &Response) -> Duration {
-    let seconds = response
+pub(super) fn retry_delay(
+    response: &Response,
+    spec: &RequestSpec,
+    attempt: usize,
+) -> Option<Duration> {
+    if response.status() != StatusCode::TOO_MANY_REQUESTS
+        || attempt >= spec.policy.rate_limit_retries
+        || !spec.method.is_idempotent()
+    {
+        return None;
+    }
+    let header = response
         .headers()
         .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<f64>().ok())
-        .filter(|seconds| seconds.is_finite())
-        .unwrap_or(DEFAULT_RATE_LIMIT_DELAY_SECONDS);
-    Duration::from_secs_f64(seconds.clamp(0.1, MAX_RETRY_AFTER_SECONDS))
+        .and_then(|v| v.to_str().ok());
+    let delay = parse_delay(header.unwrap_or(""), SystemTime::now())?;
+    // Return the 429 rather than retrying earlier than the server permits.
+    (delay <= MAX_RETRY_AFTER).then_some(delay.max(Duration::from_millis(100)))
+}
+
+fn parse_delay(value: &str, now: SystemTime) -> Option<Duration> {
+    if let Ok(seconds) = value.parse::<f64>()
+        && seconds >= 0.0
+    {
+        return Duration::try_from_secs_f64(seconds).ok();
+    }
+    let delay = httpdate::parse_http_date(value)
+        .map(|date| date.duration_since(now).unwrap_or_default())
+        .unwrap_or(Duration::from_secs(1));
+    Some(delay)
 }
 
 pub(super) fn encode_path_segment(value: &str) -> String {
+    const HEX: &[u8] = b"0123456789ABCDEF";
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
             encoded.push(char::from(byte));
         } else {
-            encoded.push_str(&format!("%{byte:02X}"));
+            encoded.push('%');
+            encoded.push(HEX[(byte >> 4) as usize] as char);
+            encoded.push(HEX[(byte & 15) as usize] as char);
         }
     }
     encoded

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/Hydr46605/Torero/blob/main/assets/brand/originals/Torero.gif"><img src="assets/brand/torero.png" width="100%" alt="Torero: open the animated wordmark"></a>
+  <a href="https://github.com/Hydr46605/Torero/blob/main/assets/brand/originals/Torero.gif"><img src="https://raw.githubusercontent.com/Hydr46605/Torero/main/assets/brand/torero.png" width="100%" alt="Torero: open the animated wordmark"></a>
 </p>
 
 <p align="center">
@@ -8,46 +8,39 @@
 </p>
 
 <p align="center">
-  <a href="docs/getting-started.md">Run a bot</a> |
-  <a href="docs/recipes.md">Recipes</a> |
-  <a href="docs/voice.md">Voice</a> |
-  <a href="docs/architecture/overview.md">API coverage</a> |
-  <a href="CHANGELOG.md">Changes</a> |
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="https://docs.rs/torero">Rust API</a> |
+  <a href="https://github.com/Hydr46605/Torero/blob/main/docs/getting-started.md">Test server guide</a> |
+  <a href="https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md">Recipes</a> |
+  <a href="https://github.com/Hydr46605/Torero/blob/main/docs/voice.md">Voice</a> |
+  <a href="https://github.com/Hydr46605/Torero/releases">Releases</a>
 </p>
 
 <p align="center">
-  <a href="CONTRIBUTING.md#ai-assisted-development"><img src="docs/ai-assisted.svg" alt="AI-assisted development" width="112" height="24"></a>
+  <a href="https://github.com/Hydr46605/Torero/blob/main/CONTRIBUTING.md#ai-assisted-development"><img src="https://raw.githubusercontent.com/Hydr46605/Torero/main/docs/ai-assisted.svg" alt="AI-assisted development" width="112" height="24"></a>
 </p>
 
 Torero is an independent SDK for [Matador](https://matador.chat). It is not
 affiliated with Matador or Relic Inc. Use a bot account from the developer
 portal, never a personal session.
 
-## Try it without a token
+## Install
 
-From a checkout, inspect the example bot's command list:
+In a Rust binary project, run:
 
 ```sh
-cargo run --locked --example bot
+cargo add torero@1.1
+cargo add tokio --features macros,rt-multi-thread
 ```
 
-You should see `status` in the JSON output. The example does not contact
-Matador. Follow the [test server guide](docs/getting-started.md) to check a
-real connection, deploy the command and answer a button click.
+Want to try it offline first? From the [repository](https://github.com/Hydr46605/Torero),
+run `cargo run --locked --example bot`. It prints the `/status` definition
+without reading a token or contacting Matador.
 
-## Add Torero to a project
+## Answer `/ping`
 
-For a private checkout or an unpacked release, put the SDK next to your app
-and adjust `path` to the directory containing Torero's `Cargo.toml`:
-
-```toml
-[dependencies]
-torero = { path = "../Torero" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-```
-
-## Answer a command
+Create a bot in the [developer portal](https://matador.chat/developers) and
+give it access to a test server. Set `MATADOR_TOKEN` in the process environment.
+Torero does not read `.env` files. Use this as `src/main.rs`:
 
 ```rust,no_run
 use torero::prelude::*;
@@ -58,31 +51,37 @@ async fn main() -> Result<()> {
     router.chat("ping", "Check the connection", |_| async {
         Ok(Reply::private_message("Pong!"))
     })?;
-    Bot::from_env(router)?.run().await
+    let bot = Bot::from_env(router)?;
+    match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => bot.run().await,
+        [mode, id] if mode == "add-server" => {
+            let scope = Scope::Server(ServerId::parse(id)?);
+            bot.create_command(CommandKind::Chat, "ping", scope).await
+        }
+        _ => Err(Error::InvalidInput("expected: [add-server SERVER_ID]")),
+    }
 }
 ```
 
-Listening does **not** register commands. Matador replaces the entire list in
-one scope. Run `bot.replace_commands(Scope::Server(server_id)).await?` only
-when deploying to a test server, or deliberately choose `Scope::Global`.
-The runtime refuses an empty command list. The low-level `Client` accepts an
-empty slice to clear a scope explicitly.
+1. Run `cargo run -- add-server 123` once, replacing `123` with the test
+   server ID. This adds `/ping` without replacing other commands, then exits.
+2. Run `cargo run` to listen. Send `/ping` in Matador. Only you should see `Pong!`.
+3. On restart, use `cargo run` alone. Listening never registers commands.
 
-Set `MATADOR_TOKEN` in the process environment. Torero does not load `.env`.
-To add a single command while preserving others, use `Client::create_command`.
-See [recipes](docs/recipes.md) for component routing, attachments and profile edits.
+Use `replace_commands` only when you own the entire command list in that scope.
+If a create request times out, check the server before running it again.
 
 ## What are you building?
 
 | Task | Start here |
 | --- | --- |
-| Answer buttons, menus, forms or suggestions | [Route a component](docs/recipes.md#interactive-replies) |
-| Attach an audio file to a message | [Upload a clip](docs/recipes.md#send-an-audio-attachment) |
-| Play audio in a call | [Enable WebRTC playback](docs/voice.md) |
-| Post a poll or start a thread | [Channel recipes](docs/recipes.md#post-a-poll) |
-| Run events, assign roles or manage DMs | [Resource scopes](docs/architecture/overview.md) |
-| Observe messages alongside commands | [Subscribe to events](docs/recipes.md#observe-events-alongside-commands) |
-| Switch the bot's picture | [Avatar example](docs/recipes.md#change-the-bot-avatar) |
+| Answer buttons, menus, forms or suggestions | [Route a component][recipes] |
+| Send audio as a file | [Upload a clip][files] |
+| Play audio in a call | [Enable WebRTC playback][voice] |
+| Post a poll or start a thread | [Channel recipes][polls] |
+| Run events, assign roles or manage DMs | [Resource scopes][coverage] |
+| Observe messages alongside commands | [Subscribe to events][events] |
+| Switch the bot's picture | [Avatar example][avatar] |
 
 ## Runtime and transport
 
@@ -105,15 +104,23 @@ and exchanging SDP work without that feature.
 
 ## Reference
 
-Run `cargo doc --locked --all-features --no-deps --open` to browse the local
-Rust API. The [coverage notes](docs/architecture/overview.md) distinguish
-documented behavior from community observations. Read [security guidance](SECURITY.md)
-before deploying a bot with permissions to manage a server.
+The [coverage notes][coverage] distinguish Matador documentation from community
+observations and local tests. Read the [security guide][security] before granting
+server permissions. Production calls and profile edits still need live verification.
 
 **AI-assisted development.** Contributors used AI tools while writing and
 testing Torero. The SDK does not send your messages to an AI service.
-[Development policy](CONTRIBUTING.md#ai-assisted-development)
+[Development policy](https://github.com/Hydr46605/Torero/blob/main/CONTRIBUTING.md#ai-assisted-development)
 
-Code and documentation: [MIT](LICENSE). The transport and worker model
+Code and documentation: [MIT](https://github.com/Hydr46605/Torero/blob/main/LICENSE). The transport and worker model
 originated in [Quesadilla](https://github.com/Hydr46605/Quesadilla/tree/v1.1.0).
-The [artwork has separate terms](assets/brand/NOTICE.md).
+The [artwork has separate terms](https://github.com/Hydr46605/Torero/blob/main/assets/brand/NOTICE.md).
+
+[recipes]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#interactive-replies
+[files]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#send-an-audio-attachment
+[voice]: https://github.com/Hydr46605/Torero/blob/main/docs/voice.md
+[polls]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#post-a-poll
+[coverage]: https://github.com/Hydr46605/Torero/blob/main/docs/architecture/overview.md
+[events]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#observe-events-alongside-commands
+[avatar]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#change-the-bot-avatar
+[security]: https://github.com/Hydr46605/Torero/blob/main/SECURITY.md

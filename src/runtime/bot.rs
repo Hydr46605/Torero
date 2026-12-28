@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 use super::Router;
 use super::workers::InteractionWorkers;
+use crate::commands::CommandKind;
 use crate::events::GatewayEvent;
 use crate::{Client, Error, Gateway, GatewayShard, Result, Scope};
 
@@ -56,6 +57,19 @@ impl Bot {
     pub async fn probe(&self) -> Result<()> {
         self.client.probe_identity().await?;
         self.gateway.probe_ready().await
+    }
+
+    /// Add one command from this router without replacing others. Select by both
+    /// kind and name. A missing route fails before HTTP; creation is not retried.
+    pub async fn create_command(&self, kind: CommandKind, name: &str, scope: Scope) -> Result<()> {
+        let command = self
+            .router
+            .commands()
+            .iter()
+            .find(|command| command.kind() == kind && command.name() == name)
+            .ok_or(Error::InvalidInput("command not found in this router"))?;
+        let app = self.client.fetch_bot_application().await?;
+        self.client.create_command(&app.id, command, &scope).await
     }
 
     /// Replace every command in the selected scope. Use one deployment job,

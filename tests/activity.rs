@@ -1,4 +1,6 @@
-use torero::events::{GatewayEvent as G, VoiceEvent, parse_gateway_event};
+use torero::Reply;
+use torero::events::{GatewayEvent as G, MAX_INTERACTION_BYTES, VoiceEvent, parse_gateway_event};
+use torero::messages::MessagePayload;
 
 fn decode(name: &str, payload: &str) -> G {
     parse_gateway_event(&format!(r#"{{"d":{payload},"t":"{name}"}}"#)).unwrap()
@@ -130,8 +132,57 @@ fn nested_identity_with_duplicate_keys_is_never_authoritative() {
 }
 
 #[test]
+fn private_fields_do_not_survive_debug_formatting() {
+    let G::Interaction(event) = decode(
+        "INTERACTION",
+        r#"{
+        "id":"1","kind":"form","token":"marker-token","name":"form:marker-id",
+        "values":["marker-select"],"options":{"note":"marker-text"}
+    }"#,
+    ) else {
+        panic!("form")
+    };
+    let reply = Reply::private_message("marker-reply");
+    let payload = MessagePayload::new("marker-message");
+    let summary = format!("{event:?} {:?} {reply:?} {payload:?}", event.options);
+    assert!(!summary.contains("marker"));
+    assert!(summary.contains("Form"));
+    assert_eq!(
+        serde_json::to_value(&reply).unwrap()["content"],
+        "marker-reply"
+    );
+    assert_eq!(
+        serde_json::to_value(&payload).unwrap()["content"],
+        "marker-message"
+    );
+}
+
+#[test]
+fn interaction_limit_is_measured_on_the_payload_not_the_entire_frame() {
+    let base = r#"{"id":"1","token":"fixture","values":[""]}"#;
+    let payload = base.replace(
+        r#"[""]"#,
+        &format!(r#"["{}"]"#, "a".repeat(MAX_INTERACTION_BYTES - base.len())),
+    );
+    assert!(matches!(decode("INTERACTION", &payload), G::Interaction(_)));
+    let extra = payload.replacen("fixture", "fixtures", 1);
+    let frame = format!(r#"{{"t":"INTERACTION","d":{extra}}}"#);
+    assert!(parse_gateway_event(&frame).is_err());
+    assert_eq!(decode("FUTURE", &extra), G::Ignored);
+}
+
+#[test]
+fn object_options_and_reordered_named_options_have_the_same_lookup() {
+    let object = r#"{"id":"1","token":"test","options":{"b":true,"a":null,"z":42}}"#;
+    let array =
+        r#"{"id":"1","token":"test","options":[{"id":"z","value":42},{"id":"b","value":true}]}"#;
+    assert_eq!(decode("INTERACTION", object), decode("INTERACTION", array));
+}
+
+#[test]
 fn ambiguous_envelopes_cannot_trigger_a_handler() {
     for text in [
+        r#"["INTERACTION",{"id":"8","token":"fixture"}]"#,
         r#"{"t":"READY","t":"INTERACTION","d":{}}"#,
         r#"{"t":"READY","d":{"servers":[]},"d":{"servers":[]}}"#,
         r#"{"t":"INTERACTION","d":["1","fixture"]}"#,

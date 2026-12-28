@@ -5,8 +5,10 @@ Network examples are marked `no_run`: supply a client and IDs from your own bot.
 
 ## Add one command
 
-Use this for a new command, not on each startup. A failed network response
-does not tell you whether the server created the command.
+If you use the runtime, prefer `Bot::create_command` to deploy the definition
+already bound to a handler. For a separate deployment tool without a router,
+send the definition directly. A network failure does not tell you whether
+the server created the command. Check before trying again.
 
 ```rust,no_run
 use torero::prelude::*;

@@ -3,7 +3,9 @@
 # Run a bot on one test server
 
 The example responds to `/status` with a private message and a refresh button.
-Start with a dedicated bot and a server where replacing its commands is safe.
+Use a test server where this bot does not yet have a `/status` command.
+Run the commands below from a checkout of Torero. For a new project using
+crates.io, start with [the `/ping` example](../README.md#answer-ping).
 
 ## 1. Inspect the command list
 
@@ -32,13 +34,16 @@ Exit status zero means the bot identity request succeeded and the gateway sent
 
 ## 3. Deploy once
 
-> [!WARNING]
-> This replaces **all** commands for this application on the selected server.
-> Substitute your test server's decimal ID for `123`. Do not use a shared bot.
+Substitute your test server's decimal ID for `123`. This sends one command
+definition and exits. It leaves other commands in place.
 
 ```sh
-cargo run --locked --example bot -- replace-server 123
+cargo run --locked --example bot -- add-server 123
 ```
+
+If the request times out, check whether `/status` exists before trying again.
+Do not use `replace-server` to resolve a conflict: it replaces **all** of the
+bot's commands on that server.
 
 ## 4. Listen
 
@@ -47,8 +52,8 @@ cargo run --locked --example bot -- listen
 ```
 
 Run `/status` on Matador, then press **Refresh**. The same private answer should
-change from `Online` to `Still online`. Press Ctrl+C to stop. You only need to
-deploy again when the command definitions change.
+change from `Online` to `Still online`. Press Ctrl+C to stop. Use `listen`
+alone after a restart.
 
 ## When something goes wrong
 

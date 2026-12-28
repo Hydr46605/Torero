@@ -22,8 +22,9 @@ pub use threads::Thread;
 
 use std::sync::Arc;
 
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
-use reqwest::{Client as HttpClient, Method, Response, StatusCode, Url};
+use bytes::Bytes;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
+use reqwest::{Client as HttpClient, Method, Response, Url};
 
 use crate::error::{Error, Result};
 use crate::gateway::Gateway;
@@ -32,7 +33,7 @@ use crate::origin::{official_origin, validate_origin};
 use crate::rate_limit::ChannelMessageLimiter;
 use crate::response::read_api_response;
 use crate::token::BotToken;
-use request::{DEFAULT_TIMEOUT, RequestSpec, wait_before_retry};
+use request::{DEFAULT_TIMEOUT, RequestSpec, retry_delay};
 
 const API_BASE_PATH: &str = "/api/v1";
 
@@ -61,7 +62,11 @@ impl Client {
     /// Use only a trusted origin: the bot credential is sent to this host.
     pub fn with_origin(base_url: Url, token: impl Into<Arc<BotToken>>) -> Result<Self> {
         validate_origin(&base_url).map_err(Error::InvalidOrigin)?;
+        let token = token.into();
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, token.authorization()?);
         let http = HttpClient::builder()
+            .default_headers(headers)
             .timeout(DEFAULT_TIMEOUT)
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
@@ -70,7 +75,7 @@ impl Client {
         Ok(Self {
             http,
             base_url,
-            token: token.into(),
+            token,
             channel_messages: Arc::new(ChannelMessageLimiter::default()),
             #[cfg(feature = "voice")]
             playback: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -105,19 +110,23 @@ impl Client {
         Ok(serde_json::from_slice(&self.send(spec).await?)?)
     }
 
-    async fn send(&self, spec: RequestSpec) -> Result<Vec<u8>> {
+    async fn send(&self, spec: RequestSpec) -> Result<Bytes> {
         let url = self.build_api_url(&spec);
         let mut attempt = 0;
         loop {
             let response = self.send_once(&spec, &url).await?;
-            if response.status() != StatusCode::TOO_MANY_REQUESTS
-                || attempt == spec.policy.rate_limit_retries
-                || !spec.method.is_idempotent()
-            {
+            let Some(delay) = retry_delay(&response, &spec, attempt) else {
                 return read_api_response(response, &spec, &self.token).await;
-            }
-            wait_before_retry(&response, spec.route.pattern(), attempt).await;
+            };
+            drop(response);
             attempt += 1;
+            tracing::warn!(
+                route = spec.route.pattern(),
+                attempt,
+                delay_ms = delay.as_millis(),
+                "Matador rate limited the request; retrying"
+            );
+            tokio::time::sleep(delay).await;
         }
     }
 
@@ -125,7 +134,6 @@ impl Client {
         let mut request = self
             .http
             .request(spec.method.clone(), url.clone())
-            .header(AUTHORIZATION, self.token.authorization()?)
             .timeout(spec.policy.timeout);
         if let Some((content_type, bytes)) = &spec.body {
             request = request

@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.1.0] - 2026-12-28
+
+### Add one command without replacing the catalog
+
+`Bot::create_command` looks up a registered handler by kind and name and
+submits just that definition. An unknown route fails before any HTTP request.
+The guide now uses `add-server`; `replace-server` remains available for
+intentional full replacements. Starting a bot still makes no registration changes.
+
+### Privacy and request limits
+
+- Debug output for interactions, option collections, replies and outgoing
+  messages omits user input. Errors on writes no longer include response
+  text or codes that could repeat private content. Match on HTTP status instead.
+- The gateway rejects positional envelopes and skips interactions whose
+  `d` object exceeds 256 KiB. `parse_gateway_event` returns an error for them.
+- Eligible 429 retries honor HTTP dates as well as seconds. If the requested
+  delay exceeds 60 seconds, Torero returns the 429 instead of retrying early.
+
+### Resource use
+
+Decimal IDs now stay inline, including leading zeroes. Option lookup uses a
+sorted sequence. The client reuses the authorization header and reads a
+single-chunk HTTP response without a second body buffer. The 1 MiB limit
+also applies when a server sends no `Content-Length`.
+
+The public Rust API remains compatible with 1.0. Review the changes to error
+details and interaction limits before upgrading. Tests use local HTTP,
+WebSocket and WebRTC peers, not a production Matador account.
+
 ## [1.0.0] - 2026-12-28
 
 First stable Rust API for the documented bot workflows. SemVer applies to

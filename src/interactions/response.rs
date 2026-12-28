@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::Serialize;
 
 use crate::components::{
@@ -7,7 +9,7 @@ use crate::components::{
 use crate::error::Result;
 
 #[must_use]
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Reply {
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<String>,
@@ -31,7 +33,16 @@ pub struct Reply {
     choices: Option<Vec<String>>,
 }
 
-// Keep composition on one builder: the wire format is one flat answer object.
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reply")
+            .field("private", &self.private)
+            .field("wait", &self.wait)
+            .field("update", &self.update)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Reply {
     pub fn public_message(content: impl Into<String>) -> Self {
         Self::default().with_content(content)

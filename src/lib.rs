@@ -21,6 +21,23 @@
 //!
 //! Use a bot credential from the developer portal. Never log raw frames, request
 //! URLs or SDP. Missing permissions and absent message content are not retriable.
+//!
+//! ## First command
+//!
+//! With the default `runtime` feature, use `Bot::create_command` once on a
+//! test server. On subsequent starts, just listen. The
+//! [getting started guide](https://github.com/Hydr46605/Torero/blob/main/docs/getting-started.md)
+//! includes a token-free preview and a connection check.
+//!
+//! ## Feature flags
+//!
+//! | Feature | Default | Adds |
+//! | --- | --- | --- |
+//! | `runtime` | yes | `Bot`, `Router`, `Context` and bounded workers |
+//! | `voice` | no | `OpusClip` and send-only WebRTC playback |
+//!
+//! Both transports, including call signaling, work without either feature.
+//! Tokio networking and timers are required for I/O in every configuration.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 

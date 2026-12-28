@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::json;
+use torero::Error;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -45,6 +46,28 @@ async fn non_finite_retry_after_values_fall_back_to_the_bounded_default_delay() 
         .expect("request succeeds after the bounded fallback delay");
 
     assert_eq!(application.id.as_str(), "123");
+}
+
+#[tokio::test]
+async fn excessive_retry_after_returns_429_instead_of_retrying_early() {
+    for value in ["60.1", "1e100", "Fri, 31 Dec 9999 23:59:59 GMT"] {
+        let server = MockServer::start().await;
+        let response = json_error(429, "slow_down", "Later").insert_header("retry-after", value);
+        Mock::given(method("GET"))
+            .and(path("/api/v1/bot"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = contract_client(&server);
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            client.fetch_bot_application(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, Err(Error::MatadorApi { status: 429, .. })));
+    }
 }
 
 struct RateLimitThenSuccess {

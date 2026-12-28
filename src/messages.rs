@@ -97,7 +97,7 @@ impl Serialize for Attachment {
 }
 
 #[must_use]
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct MessagePayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     poll: Option<Poll>,
@@ -115,6 +115,15 @@ pub struct MessagePayload {
     buttons: Vec<Button>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     menus: Vec<Menu>,
+}
+
+impl std::fmt::Debug for MessagePayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessagePayload")
+            .field("files", &self.files.len())
+            .field("cards", &self.cards.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl MessagePayload {

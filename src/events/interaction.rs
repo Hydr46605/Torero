@@ -1,10 +1,12 @@
+use std::fmt;
+
 use serde::{Deserialize, Deserializer};
 
 use super::options::InteractionOptions;
 use crate::ids::{MatadorId, ServerId};
 use crate::interactions::InteractionToken;
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(from = "InteractionWire")]
 pub struct InteractionEvent {
     pub id: MatadorId,
@@ -19,6 +21,17 @@ pub struct InteractionEvent {
     pub values: Vec<String>,
     #[serde(default)]
     pub context: InteractionContextIds,
+}
+
+impl fmt::Debug for InteractionEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InteractionEvent")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("option_count", &self.options.len())
+            .field("selection_count", &self.values.len())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,11 +114,21 @@ struct Identity(Option<MatadorId>);
 
 impl<'de> Deserialize<'de> for Identity {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-        decoder.deserialize_any(IdentityVisitor)
+        decoder.deserialize_any(IdentityVisitor { nested: false })
     }
 }
 
-struct IdentityVisitor;
+struct IdentityVisitor {
+    nested: bool,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for IdentityVisitor {
+    type Value = Identity;
+
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<Identity, D::Error> {
+        decoder.deserialize_any(self)
+    }
+}
 
 impl<'de> serde::de::Visitor<'de> for IdentityVisitor {
     type Value = Identity;
@@ -121,14 +144,10 @@ impl<'de> serde::de::Visitor<'de> for IdentityVisitor {
     fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Identity, M::Error> {
         let mut seen = false;
         let mut id = None;
-        while let Some(key) = map.next_key::<String>()? {
-            if key == "id" {
-                let item = map.next_value::<serde_json::Value>()?;
-                id = if seen {
-                    None
-                } else {
-                    item.as_str().and_then(|s| MatadorId::parse(s).ok())
-                };
+        while let Some(key) = map.next_key::<IdentityField>()? {
+            if !self.nested && matches!(key, IdentityField::Id) {
+                let item = map.next_value_seed(IdentityVisitor { nested: true })?;
+                id = if seen { None } else { item.0 };
                 seen = true;
             } else {
                 map.next_value::<serde::de::IgnoredAny>()?;
@@ -142,6 +161,9 @@ impl<'de> serde::de::Visitor<'de> for IdentityVisitor {
         Ok(Identity(None))
     }
 
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Identity, E> {
+        Ok(Identity(None))
+    }
     fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Identity, E> {
         Ok(Identity(None))
     }
@@ -154,4 +176,12 @@ impl<'de> serde::de::Visitor<'de> for IdentityVisitor {
     fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Identity, E> {
         Ok(Identity(None))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "lowercase")]
+enum IdentityField {
+    Id,
+    #[serde(other)]
+    Other,
 }

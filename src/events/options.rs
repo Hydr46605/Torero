@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::de::value::MapAccessDeserializer;
@@ -50,14 +49,26 @@ impl Visitor<'_> for Scalar {
 }
 
 /// Normalized options from a command or form. Explicit nulls count as absent.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct InteractionOptions {
-    values: BTreeMap<String, Option<InteractionOptionValue>>,
+    values: Vec<NamedOption>,
+}
+
+impl fmt::Debug for InteractionOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InteractionOptions")
+            .field("len", &self.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl InteractionOptions {
     pub fn get(&self, name: &str) -> Option<&InteractionOptionValue> {
-        self.values.get(name).and_then(Option::as_ref)
+        let index = self
+            .values
+            .binary_search_by(|item| item.name.as_str().cmp(name))
+            .ok()?;
+        self.values[index].value.as_ref()
     }
 
     pub fn len(&self) -> usize {
@@ -75,7 +86,7 @@ impl<'de> Deserialize<'de> for InteractionOptions {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct NamedOption {
     #[serde(alias = "id")]
     name: String,
@@ -125,7 +136,7 @@ impl<'de> Visitor<'de> for OptionsVisitor {
         while let Some((name, value)) = entries.next_entry()? {
             options.insert(NamedOption { name, value })?;
         }
-        Ok(options.finish())
+        options.finish()
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut entries: S) -> Result<Self::Value, S::Error> {
@@ -133,27 +144,29 @@ impl<'de> Visitor<'de> for OptionsVisitor {
         while let Some(entry) = entries.next_element_seed(OptionObject)? {
             options.insert(entry)?;
         }
-        Ok(options.finish())
+        options.finish()
     }
 }
 
 #[derive(Default)]
-struct OptionEntries(BTreeMap<String, Option<InteractionOptionValue>>);
+struct OptionEntries(Vec<NamedOption>);
 
 impl OptionEntries {
     fn insert<E: Error>(&mut self, entry: NamedOption) -> Result<(), E> {
         if entry.name.trim().is_empty() || entry.name.chars().any(char::is_control) {
             return Err(E::custom("invalid option name"));
         }
-        if self.0.insert(entry.name, entry.value).is_some() {
-            return Err(E::custom("duplicate option name"));
-        }
+        self.0.push(entry);
         Ok(())
     }
 
-    fn finish(mut self) -> InteractionOptions {
-        // Keep nulls until duplicate detection has seen every key.
-        self.0.retain(|_, value| value.is_some());
-        InteractionOptions { values: self.0 }
+    fn finish<E: Error>(mut self) -> Result<InteractionOptions, E> {
+        // Sort once for lookup; reject duplicate names before discarding nulls.
+        self.0.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        if self.0.windows(2).any(|pair| pair[0].name == pair[1].name) {
+            return Err(E::custom("duplicate option name"));
+        }
+        self.0.retain(|entry| entry.value.is_some());
+        Ok(InteractionOptions { values: self.0 })
     }
 }

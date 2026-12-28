@@ -2295,10 +2295,11 @@ dependencies = [
 
 [[package]]
 name = "torero"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "httpdate",
  "ogg",
  "reqwest",
  "serde",

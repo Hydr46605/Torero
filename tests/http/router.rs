@@ -141,6 +141,46 @@ async fn invalid_catalog_cannot_clear_commands() {
 }
 
 #[tokio::test]
+async fn deploy_one_route_by_kind_without_replacing_the_catalog() {
+    let http = MockServer::start().await;
+    let mut router = Router::new();
+    router
+        .command(Command::person("who", "Profile"), |_| async {
+            Ok(Reply::working())
+        })
+        .unwrap();
+    router
+        .chat("who", "Lookup", |_| async { Ok(Reply::working()) })
+        .unwrap();
+    let bot = Bot::new(contract_client(&http), router);
+    let scope = Scope::Server(ServerId::parse("8").unwrap());
+    assert!(
+        bot.create_command(CommandKind::Message, "who", scope.clone())
+            .await
+            .is_err()
+    );
+    assert!(http.received_requests().await.unwrap().is_empty());
+    Mock::given(method("GET"))
+        .and(path("/api/v1/bot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"9"})))
+        .expect(1)
+        .mount(&http)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/apps/9/commands"))
+        .and(query_param("server", "8"))
+        .and(body_json(json!({"name":"who","about":"Lookup"})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&http)
+        .await;
+    bot.create_command(CommandKind::Chat, "who", scope)
+        .await
+        .unwrap();
+    assert_eq!(http.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn scoped_replacement_uses_only_declared_commands() {
     let http = MockServer::start().await;
     Mock::given(method("GET"))

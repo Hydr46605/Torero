@@ -10,6 +10,17 @@ fn matador_ids_accept_the_u64_ceiling() {
 }
 
 #[test]
+fn decimal_ids_preserve_padding_and_wire_types() {
+    let padded = "00000000000000000001";
+    let id: MatadorId = serde_json::from_str(&format!("\"{padded}\"")).unwrap();
+    assert_ne!(id, MatadorId::parse("1").unwrap());
+    assert_eq!(serde_json::to_value(&id).unwrap(), padded);
+    assert_eq!(String::from(id), padded);
+    assert!(serde_json::from_str::<MatadorId>("1").is_err());
+    assert!(MatadorId::parse(&format!("0{padded}")).is_err());
+}
+
+#[test]
 fn matador_ids_reject_values_beyond_u64() {
     assert!(MatadorId::parse("18446744073709551616").is_err());
 }
