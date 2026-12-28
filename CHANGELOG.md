@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0] - 2026-12-28
+
+### Server and channel tools
+
+- Add a single command without replacing the current catalog.
+- Scope channel, role, membership and scheduled event operations to a server.
+- Manage threads, announcements, pins, channel permissions and link previews.
+- Upload an attachment, including audio, and reject reuse in a different channel.
+  Attachments are ordinary files, not live calls or native voice notes.
+- Add a test-server walkthrough, compiled recipes, security guidance, original
+  Torero artwork and an AI-assisted development disclosure.
+
+These extensions follow community bot contracts. Tests exercise local HTTP
+fixtures and loopback sockets; they do not change a production server.
+
 ## [0.1.0] - 2026-12-28
 
 First standalone release of the unofficial Matador bot SDK.

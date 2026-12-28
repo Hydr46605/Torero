@@ -1,9 +1,24 @@
-# Torero 0.1.0
+# API coverage and runtime behavior
 
 Torero is an unofficial, bot-only Rust SDK for [Matador](https://matador.chat).
-It extracts the protocol boundary from [Quesadilla 1.1.0](https://github.com/Hydr46605/Quesadilla/tree/v1.1.0)
-under MIT. Quesadilla remains a standalone application. Its commands, configuration,
-assets and release process do not belong in the SDK.
+Choose the smallest API that fits your bot. `Client` can make a single
+request without starting the gateway. `Gateway` delivers events without
+managing replies. `Bot` combines the two for interaction-based applications.
+
+## What the SDK covers
+
+| Task | Entry point |
+| --- | --- |
+| Identify a bot or inspect commands | `Client::fetch_bot_application`, `fetch_commands` |
+| Register commands | `create_command`, `replace_commands`, `delete_command` |
+| Answer, edit or withdraw an interaction | `Client::answer_interaction`, `edit_interaction_answer`, `withdraw_interaction_answer` |
+| Read, reply, edit, delete and react | `Client::messages`, `MessagePayload`, `react`, `unreact` |
+| Upload a file, read pins, publish or remove previews | `Client::channel` |
+| Create text, voice, stage, category, announcement or forum channels | `Client::server`, `ChannelKind` |
+| Manage channel permissions | `Target`, `Overwrite`, `Channel::set_overwrite` |
+| Start from a post or a new message, join, rename or leave | `Channel::start_thread`, `Client::thread` |
+| Manage roles, moderate membership or schedule events | `Server`, `Member`, `ScheduledEvent` |
+| Read and edit the bot account | `Client::profile`, `update_profile`, `upload_avatar` |
 
 ## Boundaries
 
@@ -43,9 +58,10 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Use one `torero` package and a private GitHub repository. The first tag is
-`v0.1.0`. A Cargo dry run does not reserve a name. Publishing the source to
-crates.io is a separate decision.
+Use the `.crate` archive attached to the matching GitHub release. Verify the
+file against the attached SHA-256 checksum before unpacking it. Use the
+unpacked directory as a path dependency. A GitHub release is not a crates.io
+publication.
 
 ## Protocol evidence
 
@@ -53,6 +69,7 @@ crates.io is a separate decision.
 | --- | --- | --- |
 | Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
 | Message pagination, reply targets, reactions, pins and typing | [Bjarnos bot API groups](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L71-L255) | Request paths, escaping, queries and bodies |
+| Channels, threads, uploads, membership, roles, events and single-command creation | [Community bot API](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/api.py) | Mock requests and responses. Creation helpers accept a decimal string ID or an object with `id`. Lists expect arrays. |
 | Bot account profile, built-in avatar and media upload | [Bot](https://matador.bjarnos.dev/matador.html), [Account](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L743-L755), [Files](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L323-L347) | Fixtures assume a JSON string media name and a string profile ID. No live edits. |
 
 The owner of a developer application is not the bot account. A profile

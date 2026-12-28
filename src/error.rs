@@ -5,6 +5,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    #[error("invalid Matador input: {0}")]
+    InvalidInput(&'static str),
     #[cfg(feature = "runtime")]
     #[error("duplicate {kind:?} route: {name}")]
     DuplicateRoute {

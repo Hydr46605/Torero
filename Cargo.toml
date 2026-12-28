@@ -1,6 +1,6 @@
 [package]
 name = "torero"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "Unofficial async Rust SDK for Matador bots, with typed HTTP, WebSocket events and an optional command runtime"
@@ -8,11 +8,20 @@ repository = "https://github.com/Hydr46605/Torero"
 readme = "README.md"
 keywords = ["matador", "chat", "bot", "websocket", "async"]
 categories = ["api-bindings", "asynchronous"]
-include = ["src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "README.md", "LICENSE", "CHANGELOG.md"]
+include = [
+    "src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "benches/*.rs",
+    "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+    "docs/**/*.md", "docs/ai-assisted.svg", "assets/brand/*.png", "assets/brand/NOTICE.md",
+]
 
 [features]
 default = ["runtime"]
 runtime = ["tokio/rt", "tokio/macros"]
+
+[[bench]]
+name = "dispatch"
+harness = false
+required-features = ["runtime"]
 
 [[example]]
 name = "bot"

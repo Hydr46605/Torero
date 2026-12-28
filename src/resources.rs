@@ -1,0 +1,105 @@
+//! Inputs and responses for scoped server, channel and thread operations.
+
+use serde::{Deserialize, Serialize};
+
+use crate::commands::PermissionMask;
+use crate::ids::MatadorId;
+use crate::{Error, Result};
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum ChannelKind {
+    Text,
+    Voice,
+    Category,
+    Announcement,
+    Forum,
+    Stage,
+}
+
+/// Accept both the ID returned by role creation and resource objects with an ID.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Created {
+    Id(MatadorId),
+    Resource { id: MatadorId },
+}
+
+impl Created {
+    pub(crate) fn id(self) -> MatadorId {
+        match self {
+            Self::Id(id) | Self::Resource { id } => id,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[non_exhaustive]
+pub struct ThreadSummary {
+    pub id: MatadorId,
+    pub name: Option<String>,
+}
+
+/// Explicit member/role choice prevents a role ID being sent as a member overwrite.
+#[derive(Clone, Debug)]
+pub enum Target {
+    Member(MatadorId),
+    Role(MatadorId),
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Overwrite {
+    pub(crate) target: MatadorId,
+    member: bool,
+    allow: PermissionMask,
+    deny: PermissionMask,
+}
+
+impl Overwrite {
+    pub fn new(target: Target, allow: PermissionMask, deny: PermissionMask) -> Result<Self> {
+        if allow.bits() & deny.bits() != 0 {
+            return Err(Error::InvalidInput("overlapping allow and deny masks"));
+        }
+        let (member, target) = match target {
+            Target::Member(id) => (true, id),
+            Target::Role(id) => (false, id),
+        };
+        Ok(Self {
+            target,
+            member,
+            allow,
+            deny,
+        })
+    }
+}
+
+/// A complete scheduled event. Times are Unix seconds, not milliseconds.
+#[derive(Clone, Debug, Serialize)]
+pub struct ScheduledEvent {
+    name: String,
+    place: String,
+    starts: u64,
+    ends: u64,
+}
+
+impl ScheduledEvent {
+    pub fn new(name: &str, place: &str, seconds: std::ops::Range<u64>) -> Result<Self> {
+        if seconds.is_empty() {
+            return Err(Error::InvalidInput("event must end after its start"));
+        }
+        Ok(Self {
+            name: checked_name(name)?.to_owned(),
+            place: place.to_owned(),
+            starts: seconds.start,
+            ends: seconds.end,
+        })
+    }
+}
+
+pub(crate) fn checked_name(name: &str) -> Result<&str> {
+    if name.trim().is_empty() || name.chars().any(char::is_control) {
+        return Err(Error::InvalidInput("missing or malformed resource name"));
+    }
+    Ok(name)
+}

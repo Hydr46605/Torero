@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="632" height="546" viewBox="-316 -281 632 546" role="img" aria-label="Torero">
+  <title>Torero</title>
+  <g id="monogramma">
+    <path id="testa" fill="#ff452c" fill-rule="evenodd" d="M-314 -279 C-254 -192 -184 -169 -107 -169 H107 C184 -169 254 -192 314 -279 C298 -163 253 -101 155 -70 C106 -55 91 -40 83 8 L54 201 L-97 263 C-63 192 -61 163 -83 8 C-91 -40 -106 -55 -155 -70 C-253 -101 -298 -163 -314 -279Z"/>
+    <path id="sguardo" fill="#fff2dc" fill-rule="evenodd" d="M-218 -67 C-150 -43 -121 -48 -112 37 Q-187 29 -218 -67Z M218 -67 C150 -43 121 -48 112 37 Q187 29 218 -67Z"/>
+  </g>
+</svg>

@@ -1,9 +1,19 @@
 mod account;
 mod answers;
 mod channel;
+mod conversations;
+mod files;
+mod members;
 mod messages;
 mod registration;
 pub(super) mod request;
+mod servers;
+mod threads;
+
+pub use conversations::Channel;
+pub use members::Member;
+pub use servers::Server;
+pub use threads::Thread;
 
 use std::sync::Arc;
 
@@ -76,6 +86,14 @@ impl Client {
         let body = self.send(request).await?;
         serde_json::from_slice::<BotApplication>(&body)?;
         Ok(())
+    }
+
+    async fn execute(&self, spec: RequestSpec) -> Result<()> {
+        self.send(spec).await.map(drop)
+    }
+
+    async fn decode<T: serde::de::DeserializeOwned>(&self, spec: RequestSpec) -> Result<T> {
+        Ok(serde_json::from_slice(&self.send(spec).await?)?)
     }
 
     async fn send(&self, spec: RequestSpec) -> Result<Vec<u8>> {

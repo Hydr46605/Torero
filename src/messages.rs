@@ -40,9 +40,37 @@ pub enum MessagePage {
     Around(MatadorId),
 }
 
+/// A file returned by a channel upload. Only the file ID goes on the wire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    channel: MatadorId,
+    id: MatadorId,
+}
+
+impl Attachment {
+    pub(crate) fn new(channel: MatadorId, id: MatadorId) -> Self {
+        Self { channel, id }
+    }
+
+    pub fn id(&self) -> &MatadorId {
+        &self.id
+    }
+}
+
+impl Serialize for Attachment {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.id.as_str())
+    }
+}
+
 #[must_use]
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MessagePayload {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<Attachment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to: Option<MatadorId>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -58,6 +86,20 @@ pub struct MessagePayload {
 }
 
 impl MessagePayload {
+    pub fn with_file(mut self, file: Attachment) -> Self {
+        self.files.push(file);
+        self
+    }
+
+    pub(crate) fn validate_for(&self, channel: &MatadorId) -> Result<()> {
+        if self.files.iter().any(|file| &file.channel != channel) {
+            return Err(crate::Error::InvalidInput(
+                "attachment belongs to another channel",
+            ));
+        }
+        self.validate()
+    }
+
     pub fn replying_to(mut self, id: MatadorId) -> Self {
         self.reply_to = Some(id);
         self

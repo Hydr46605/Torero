@@ -10,7 +10,7 @@ impl Client {
         channel_id: &MatadorId,
         message: &MessagePayload,
     ) -> Result<()> {
-        message.validate()?;
+        message.validate_for(channel_id)?;
         self.channel_messages.wait_for_slot(channel_id).await;
         let path = format!("/channels/{channel_id}/messages");
         let request =
@@ -26,7 +26,7 @@ impl Client {
         message_id: &MatadorId,
         message: &MessagePayload,
     ) -> Result<()> {
-        message.validate()?;
+        message.validate_for(channel_id)?;
         let path = format!("/channels/{channel_id}/messages/{message_id}");
         let request = RequestSpec::new(
             Method::PATCH,

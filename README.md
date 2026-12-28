@@ -1,17 +1,44 @@
-# Torero
+<p align="center">
+  <a href="https://github.com/Hydr46605/Torero/blob/main/assets/brand/originals/Torero.gif"><img src="assets/brand/torero.png" width="100%" alt="Torero: open the animated wordmark"></a>
+</p>
 
-An unofficial Rust SDK for [Matador](https://matador.chat) bots. Use the HTTP
-client and WebSocket gateway directly, or let `Bot` route commands and manage
-the five-second reply deadline. Torero is independent of Matador and Relic Inc.
+<p align="center">
+  <strong>Build Matador bots in Rust.</strong><br>
+  Async HTTP, WebSocket events and an optional command runtime.
+</p>
 
-## Run the example offline
+<p align="center">
+  <a href="docs/getting-started.md">Run a bot</a> |
+  <a href="docs/recipes.md">Recipes</a> |
+  <a href="docs/architecture/overview.md">API coverage</a> |
+  <a href="CHANGELOG.md">Changes</a> |
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+<p align="center">
+  <a href="CONTRIBUTING.md#ai-assisted-development"><img src="docs/ai-assisted.svg" alt="AI-assisted development" width="112" height="24"></a>
+</p>
+
+Torero is an independent SDK for [Matador](https://matador.chat). It is not
+affiliated with Matador or Relic Inc. Use a bot account from the developer
+portal, never a personal session.
+
+## Try it without a token
+
+From a checkout, inspect the example bot's command list:
 
 ```sh
 cargo run --locked --example bot
 ```
 
-This prints the command list without reading a credential or connecting to Matador.
-To use the checkout in another Rust project, point Cargo at the local directory:
+You should see `status` in the JSON output. The example does not contact
+Matador. Follow the [test server guide](docs/getting-started.md) to check a
+real connection, deploy the command and answer a button click.
+
+## Add Torero to a project
+
+For a private checkout or an unpacked release, put the SDK next to your app
+and adjust `path` to the directory containing Torero's `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -19,7 +46,7 @@ torero = { path = "../Torero" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-## A first command
+## Answer a command
 
 ```rust,no_run
 use torero::prelude::*;
@@ -41,79 +68,8 @@ when deploying to a test server, or deliberately choose `Scope::Global`.
 The runtime refuses an empty command list. The low-level `Client` accepts an
 empty slice to clear a scope explicitly.
 
-The bundled example uses `/status` and a refresh button. Set `MATADOR_TOKEN`
-in the process environment using a bot credential from the developer portal.
-Torero does not load `.env`. Run these independently:
-
-| Command | Effect |
-| --- | --- |
-| `cargo run --example bot -- probe` | Read the application ID, wait for `READY`, disconnect. |
-| `cargo run --example bot -- replace-server 123` | **Replace** all commands in the specified server scope. Substitute your test server ID. |
-| `cargo run --example bot -- listen` | Answer interactions until Ctrl+C. No registration or cleanup. |
-| `cargo run --no-default-features --example events` | Decode a local message and build a reply without the bot runtime. |
-
-## Interactive replies
-
-```rust
-use torero::prelude::*;
-
-fn routes() -> Result<Router> {
-    let mut router = Router::new();
-    router.command(Command::chat("vote", "Start a private vote"), |_| async {
-        let yes = Button::main_action(ComponentId::parse("vote:yes")?, "Yes")?;
-        Ok(Reply::private_message("Continue?").with_button(yes))
-    })?;
-    router.button("vote", |ctx| async move {
-        let result = match ctx.component_argument() {
-            Some("yes") => "You chose yes.",
-            _ => "Unknown choice.",
-        };
-        Ok(Reply::private_message(result).update())
-    })?;
-    Ok(router)
-}
-# assert_eq!(routes()?.commands().len(), 1);
-# Ok::<(), torero::Error>(())
-```
-
-Each handler returns `Result<Reply>`. Match by interaction kind and full name.
-Buttons, menus and forms also support a local `prefix:argument` convention.
-Exact IDs win. Unmatched events are ignored. The runtime sends a generic private
-answer for handler errors and never quotes an error in chat.
-
-`Context` exposes typed options, selected values and normalized IDs. A missing
-or contradictory identity becomes `None`. Check the server, channel and person
-on every privileged action. A permission mask controls visibility, not access.
-
-## Change the bot avatar
-
-```rust,no_run
-use torero::prelude::*;
-
-async fn change_picture(client: &Client) -> Result<()> {
-    let avatar = Avatar::named("star")?;
-    client.update_profile(&ProfilePatch::avatar(avatar)).await
-}
-```
-
-Preview the operation without connecting:
-
-```sh
-cargo run --example avatar -- named star
-cargo run --example avatar -- file ./picture.png
-```
-
-Only `--apply` performs a real change. File mode uploads PNG, JPEG, GIF or
-WebP bytes first. An upload can succeed even if the following profile edit fails.
-Use `Client::upload_avatar` separately to save the returned name and switch
-back to it later. `ProfilePatch` omits fields you leave unset.
-
-**Evidence:** the bot profile and media calls follow the community
-[Bot bindings](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/bot.py#L111-L126)
-and [Account contract](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L743-L755).
-They are tested against fixtures, not a production bot. This changes the
-bot account, not the developer application icon. Banner and decoration edits
-are not verified for bots and are not included.
+To add a single command while preserving others, use `Client::create_command`.
+See [recipes](docs/recipes.md) for component routing, attachments and profile edits.
 
 ## Choose the right layer
 
@@ -132,21 +88,16 @@ are not verified for bots and are not included.
 Set `default-features = false` to omit the interaction runtime. Transport I/O
 still requires a Tokio executor with time and networking enabled.
 
-## Development
+## Reference
 
-```sh
-cargo fmt --check
-cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --locked
-cargo test --locked --no-default-features
-cargo build --locked
-cargo doc --locked --no-deps --open
-cargo audit --deny warnings
-```
+Run `cargo doc --locked --all-features --no-deps --open` to browse the local
+Rust API. The [coverage notes](docs/architecture/overview.md) distinguish
+documented behavior from community observations. Read [security guidance](SECURITY.md)
+before deploying a bot with permissions to manage a server.
 
-Tests use loopback servers and synthetic credentials. The package includes
-examples, tests and this guide. See the [changelog](CHANGELOG.md) for scope.
+AI tools assisted development. [What that means](CONTRIBUTING.md#ai-assisted-development)
+for contributors and for the messages your bot receives.
 
-MIT. The protocol client and worker model originated in
-[Quesadilla 1.1.0](https://github.com/Hydr46605/Quesadilla/tree/v1.1.0).
-Both projects' copyright notices are in [LICENSE](LICENSE).
+Code and documentation: [MIT](LICENSE). The transport and worker model
+originated in [Quesadilla](https://github.com/Hydr46605/Quesadilla/tree/v1.1.0).
+The [artwork has separate terms](assets/brand/NOTICE.md).

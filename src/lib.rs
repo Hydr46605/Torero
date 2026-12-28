@@ -22,6 +22,7 @@ pub mod messages;
 mod origin;
 pub mod profile;
 mod rate_limit;
+pub mod resources;
 mod response;
 #[cfg(feature = "runtime")]
 pub mod runtime;
@@ -40,6 +41,7 @@ pub use token::BotToken;
 
 #[cfg(all(doctest, feature = "runtime"))]
 #[doc = include_str!("../README.md")]
+#[doc = include_str!("../docs/recipes.md")]
 struct Readme;
 
 /// Common types for writing a bot. No executor or macros are imported.

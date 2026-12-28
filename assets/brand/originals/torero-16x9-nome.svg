@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Torero">
+  <title>Torero</title>
+  <defs>
+    <linearGradient id="orizzonte" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#170F1B"/>
+      <stop offset="0.21" stop-color="#100B15"/>
+      <stop offset="0.32" stop-color="#120B15"/>
+      <stop offset="0.39" stop-color="#1A0D18"/>
+      <stop offset="0.44" stop-color="#25111B"/>
+      <stop offset="0.48" stop-color="#371620"/>
+      <stop offset="0.5" stop-color="#481C22"/>
+      <stop offset="0.5" stop-color="#150911"/>
+      <stop offset="0.55" stop-color="#120810"/>
+      <stop offset="0.69" stop-color="#0B070E"/>
+      <stop offset="0.9" stop-color="#09070C"/>
+      <stop offset="1" stop-color="#0A080E"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#orizzonte)"/>
+  <g id="monogramma" transform="translate(433.44000000000005 540) scale(0.58)">
+    <path id="testa" fill="#ff452c" fill-rule="evenodd" d="M-314 -279 C-254 -192 -184 -169 -107 -169 H107 C184 -169 254 -192 314 -279 C298 -163 253 -101 155 -70 C106 -55 91 -40 83 8 L54 201 L-97 263 C-63 192 -61 163 -83 8 C-91 -40 -106 -55 -155 -70 C-253 -101 -298 -163 -314 -279Z"/>
+    <path id="sguardo" fill="#fff2dc" fill-rule="evenodd" d="M-218 -67 C-150 -43 -121 -48 -112 37 Q-187 29 -218 -67Z M218 -67 C150 -43 121 -48 112 37 Q187 29 218 -67Z"/>
+  </g>
+  <g transform="translate(581.920 436.760) scale(1.16)">
+    <path id="segno-1" fill="#fff2dc" fill-rule="evenodd" d="M100 -4 C159 -4 200 35 200 90 C200 146 159 184 100 184 C41 184 0 146 0 90 C0 35 41 -4 100 -4Z M100 46 C75 46 60 64 60 90 C60 116 75 134 100 134 C125 134 140 116 140 90 C140 64 125 46 100 46Z"/>
+  </g>
+  <g transform="translate(837.120 436.760) scale(1.16)">
+    <path id="segno-2" fill="#fff2dc" fill-rule="evenodd" d="M0 0 H54 L56 32 C76 -8 113 4 139 -13 Q138 46 101 52 Q60 58 60 100 V159 L0 184Z"/>
+  </g>
+  <g transform="translate(998.360 436.760) scale(1.16)">
+    <path id="segno-3" fill="#fff2dc" fill-rule="evenodd" d="M193 80 L62 107 C69 133 86 141 107 139 Q132 137 145 116 L192 132 Q169 184 101 184 C42 184 0 148 0 90 C0 37 41 -4 99 -4 C151 -4 188 27 193 80 Z M57 74 L131 59 C126 45 113 36 95 38 Q61 39 57 74 Z"/>
+  </g>
+  <g transform="translate(1245.440 436.760) scale(1.16)">
+    <path id="segno-4" fill="#fff2dc" fill-rule="evenodd" d="M0 0 H54 L56 32 C76 -8 113 4 139 -13 Q138 46 101 52 Q60 58 60 100 V159 L0 184Z"/>
+  </g>
+  <g transform="translate(1406.680 436.760) scale(1.16)">
+    <path id="segno-5" fill="#fff2dc" fill-rule="evenodd" d="M100 -4 C159 -4 200 35 200 90 C200 146 159 184 100 184 C41 184 0 146 0 90 C0 35 41 -4 100 -4Z M100 46 C75 46 60 64 60 90 C60 116 75 134 100 134 C125 134 140 116 140 90 C140 64 125 46 100 46Z"/>
+  </g>
+</svg>

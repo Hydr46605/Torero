@@ -19,6 +19,23 @@ fn validate_catalog(commands: &[Command]) -> Result<()> {
 }
 
 impl Client {
+    /// Add one command without replacing the rest of the scope. Not retried.
+    pub async fn create_command(
+        &self,
+        app: &MatadorId,
+        command: &Command,
+        scope: &Scope,
+    ) -> Result<()> {
+        command.validate()?;
+        let path = format!("/apps/{app}/commands");
+        let mut request =
+            RequestSpec::new(Method::POST, "/apps/{app}/commands", path).json(command)?;
+        if let Scope::Server(server) = scope {
+            request = request.query("server", server.as_str());
+        }
+        self.execute(request).await
+    }
+
     /// Replace the entire command list in one scope. An empty slice clears it.
     pub async fn replace_commands(
         &self,
