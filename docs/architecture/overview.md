@@ -46,3 +46,16 @@ crate from a separate consumer. No test requires a real account.
 Use one `torero` package and a private GitHub repository. The first tag is
 `v0.1.0`. A Cargo dry run does not reserve a name. Publishing the source to
 crates.io is a separate decision.
+
+## Protocol evidence
+
+| Operation | Basis | Verification in Torero |
+| --- | --- | --- |
+| Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
+| Message pagination, reply targets, reactions, pins and typing | [Bjarnos bot API groups](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L71-L255) | Request paths, escaping, queries and bodies |
+| Bot account profile, built-in avatar and media upload | [Bot](https://matador.bjarnos.dev/matador.html), [Account](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L743-L755), [Files](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L323-L347) | Fixtures assume a JSON string media name and a string profile ID. No live edits. |
+
+The owner of a developer application is not the bot account. A profile
+`avatar` is not a card `picture`, a developer application icon, a banner or
+a decoration. The community SDK exposes decorations on its user-only surface.
+Torero does not use an end-user credential or assume a bot can perform those edits.

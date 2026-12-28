@@ -1,0 +1,44 @@
+[package]
+name = "torero"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Unofficial async Rust SDK for Matador bots, with typed HTTP, WebSocket events and an optional command runtime"
+repository = "https://github.com/Hydr46605/Torero"
+readme = "README.md"
+keywords = ["matador", "chat", "bot", "websocket", "async"]
+categories = ["api-bindings", "asynchronous"]
+include = ["src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[features]
+default = ["runtime"]
+runtime = ["tokio/rt", "tokio/macros"]
+
+[[example]]
+name = "bot"
+required-features = ["runtime"]
+
+[dependencies]
+bytes = "1"
+futures-util = { version = "0.3.34", features = ["sink"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.55", features = ["net", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "signal", "test-util"] }
+wiremock = "0.6.5"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+let_underscore_future = "deny"
+todo = "deny"
+unimplemented = "deny"

@@ -1,0 +1,122 @@
+mod account;
+mod answers;
+mod channel;
+mod messages;
+mod registration;
+pub(super) mod request;
+
+use std::sync::Arc;
+
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::{Client as HttpClient, Method, Response, StatusCode, Url};
+
+use crate::error::{Error, Result};
+use crate::gateway::Gateway;
+use crate::ids::MatadorId;
+use crate::origin::{official_origin, validate_origin};
+use crate::rate_limit::ChannelMessageLimiter;
+use crate::response::read_api_response;
+use crate::token::BotToken;
+use request::{DEFAULT_TIMEOUT, RequestSpec, wait_before_retry};
+
+const API_BASE_PATH: &str = "/api/v1";
+
+/// Authenticated Matador REST client. Clones share the connection pool and channel limits.
+#[derive(Clone)]
+pub struct Client {
+    http: HttpClient,
+    base_url: Url,
+    token: Arc<BotToken>,
+    channel_messages: Arc<ChannelMessageLimiter>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct BotApplication {
+    pub id: MatadorId,
+}
+
+impl Client {
+    /// Configure the official Matador service without making a request.
+    pub fn new(token: BotToken) -> Result<Self> {
+        Self::with_origin(official_origin(), token)
+    }
+
+    /// Use only a trusted origin: the bot credential is sent to this host.
+    pub fn with_origin(base_url: Url, token: impl Into<Arc<BotToken>>) -> Result<Self> {
+        validate_origin(&base_url).map_err(Error::InvalidOrigin)?;
+        let http = HttpClient::builder()
+            .timeout(DEFAULT_TIMEOUT)
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("torero/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        Ok(Self {
+            http,
+            base_url,
+            token: token.into(),
+            channel_messages: Arc::new(ChannelMessageLimiter::default()),
+        })
+    }
+
+    /// Configure a separate event stream using the same origin and bot identity.
+    pub fn gateway(&self) -> Gateway {
+        Gateway::from_client(self.base_url.clone(), Arc::clone(&self.token))
+    }
+
+    pub async fn fetch_bot_application(&self) -> Result<BotApplication> {
+        let request = RequestSpec::new(Method::GET, "/bot", "/bot");
+        let body = self.send(request).await?;
+        Ok(serde_json::from_slice(&body)?)
+    }
+
+    /// Validate the bot identity once without retrying or returning the application ID.
+    pub async fn probe_identity(&self) -> Result<()> {
+        let mut request = RequestSpec::new(Method::GET, "/bot", "/bot");
+        request.policy.rate_limit_retries = 0;
+        let body = self.send(request).await?;
+        serde_json::from_slice::<BotApplication>(&body)?;
+        Ok(())
+    }
+
+    async fn send(&self, spec: RequestSpec) -> Result<Vec<u8>> {
+        let url = self.build_api_url(&spec);
+        let mut attempt = 0;
+        loop {
+            let response = self.send_once(&spec, &url).await?;
+            if response.status() != StatusCode::TOO_MANY_REQUESTS
+                || attempt == spec.policy.rate_limit_retries
+                || !spec.method.is_idempotent()
+            {
+                return read_api_response(response, &spec, &self.token).await;
+            }
+            wait_before_retry(&response, spec.route.pattern(), attempt).await;
+            attempt += 1;
+        }
+    }
+
+    async fn send_once(&self, spec: &RequestSpec, url: &Url) -> Result<Response> {
+        let mut request = self
+            .http
+            .request(spec.method.clone(), url.clone())
+            .header(AUTHORIZATION, self.token.authorization()?)
+            .timeout(spec.policy.timeout);
+        if let Some((content_type, bytes)) = &spec.body {
+            request = request
+                .header(CONTENT_TYPE, *content_type)
+                .body(bytes.clone());
+        }
+        Ok(request.send().await.map_err(|error| error.without_url())?)
+    }
+
+    fn build_api_url(&self, spec: &RequestSpec) -> Url {
+        let mut url = self.base_url.clone();
+        url.set_path(&format!("{API_BASE_PATH}{}", spec.path));
+        if !spec.query.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in &spec.query {
+                pairs.append_pair(key, value);
+            }
+        }
+        url
+    }
+}

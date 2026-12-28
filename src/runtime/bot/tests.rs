@@ -1,0 +1,129 @@
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::json;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{WebSocketStream, accept_async};
+use wiremock::matchers::{body_json, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::prelude::*;
+
+type Socket = WebSocketStream<TcpStream>;
+
+// Split the origin only inside this fixture so wiremock can own the HTTP listener.
+async fn fixture(router: Router) -> (Bot, MockServer, TcpListener) {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ws_origin = format!("http://{}", listener.local_addr().unwrap());
+    let token = || BotToken::parse("loopback-only").unwrap();
+    let bot = Bot {
+        client: Client::with_origin(http.uri().parse().unwrap(), token()).unwrap(),
+        gateway: Gateway::with_origin(ws_origin.parse().unwrap(), token()).unwrap(),
+        router,
+    };
+    (bot, http, listener)
+}
+
+async fn connected(listener: &TcpListener) -> Socket {
+    let (stream, _) = listener.accept().await.unwrap();
+    accept_async(stream).await.unwrap()
+}
+
+async fn ready(socket: &mut Socket) {
+    socket
+        .send(Message::text(r#"{"t":"READY","d":{"servers":[]}}"#))
+        .await
+        .unwrap();
+}
+
+async fn command(socket: &mut Socket, id: &str, name: &str) {
+    let frame = json!({"t":"INTERACTION","d":{
+        "kind":"chat", "name":name, "id":id, "token":"loopback"
+    }});
+    socket.send(Message::text(frame.to_string())).await.unwrap();
+}
+
+#[tokio::test]
+async fn probe_only_reads_identity_and_closes_on_ready() {
+    let (bot, http, listener) = fixture(Router::new()).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/bot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"1"})))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let scenario = async {
+        let mut socket = connected(&listener).await;
+        command(&mut socket, "1", "ping").await;
+        ready(&mut socket).await;
+        assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
+    };
+    let (result, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(bot.probe(), scenario)
+    })
+    .await
+    .unwrap();
+    result.unwrap();
+    assert_eq!(http.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn reconnect_preserves_handlers_without_registering_or_leaking_errors() {
+    let mut router = Router::new();
+    router
+        .command(Command::chat("ping", "Check"), |_| async {
+            Ok(Reply::public_message("Pong"))
+        })
+        .unwrap();
+    router
+        .command(Command::chat("fail", "Fail"), |_| async {
+            Err(Error::InvalidBotToken)
+        })
+        .unwrap();
+    let (bot, http, listener) = fixture(router).await;
+    let scenario = async {
+        let mut socket = connected(&listener).await;
+        command(&mut socket, "1", "ping").await;
+        ready(&mut socket).await;
+        socket
+            .send(Message::text(r#"{"t":"INTERACTION","d":{}}"#))
+            .await
+            .unwrap();
+        let pong = expected_reply(&http, "2", json!({"content":"Pong"})).await;
+        command(&mut socket, "2", "ping").await;
+        pong.wait_until_satisfied().await;
+        socket.close(None).await.unwrap();
+        check_failure_after_reconnect(&http, &listener).await;
+    };
+    timeout(Duration::from_secs(8), bot.run_until(scenario))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(http.received_requests().await.unwrap().len(), 2);
+}
+
+async fn check_failure_after_reconnect(http: &MockServer, listener: &TcpListener) {
+    let mut socket = connected(listener).await;
+    ready(&mut socket).await;
+    let body = json!({"private":true, "content":"Could not complete this request."});
+    let failure = expected_reply(http, "3", body).await;
+    command(&mut socket, "3", "fail").await;
+    failure.wait_until_satisfied().await;
+}
+
+async fn expected_reply(
+    http: &MockServer,
+    id: &str,
+    body: serde_json::Value,
+) -> wiremock::MockGuard {
+    Mock::given(method("POST"))
+        .and(path(format!("/api/v1/interactions/{id}/loopback")))
+        .and(body_json(body))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount_as_scoped(http)
+        .await
+}
