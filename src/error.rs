@@ -5,6 +5,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    #[error("voice: {0}")]
+    Voice(&'static str),
     #[error("invalid Matador input: {0}")]
     InvalidInput(&'static str),
     #[cfg(feature = "runtime")]

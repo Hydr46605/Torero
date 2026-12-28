@@ -95,6 +95,12 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
+      - name: Test WebRTC and all optional features
+        run: cargo test --locked --all-features
+
+      - name: Check voice without the bot runtime
+        run: cargo check --locked --no-default-features --features voice
+
       - name: Check standalone transports
         run: cargo test --no-default-features --locked
 

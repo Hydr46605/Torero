@@ -41,6 +41,48 @@ pub struct ThreadSummary {
     pub name: Option<String>,
 }
 
+/// Only metadata is retained, even if the server includes a webhook secret.
+#[derive(Clone, Debug, Deserialize)]
+#[non_exhaustive]
+pub struct Hook {
+    pub id: MatadorId,
+    pub channel_id: MatadorId,
+    pub name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(try_from = "InviteWire")]
+pub struct Invite(String);
+
+#[derive(Deserialize)]
+struct InviteWire {
+    code: String,
+}
+
+impl TryFrom<InviteWire> for Invite {
+    type Error = Error;
+    fn try_from(wire: InviteWire) -> Result<Self> {
+        let code = wire.code;
+        if matches!(code.as_str(), "" | "." | "..") || code.chars().any(char::is_control) {
+            return Err(Error::InvalidInput("invalid invite code"));
+        }
+        Ok(Self(code))
+    }
+}
+
+impl Invite {
+    /// Treat the code as a credential. Do not log it or publish it by accident.
+    pub fn code(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Invite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invite(<redacted>)")
+    }
+}
+
 /// Explicit member/role choice prevents a role ID being sent as a member overwrite.
 #[derive(Clone, Debug)]
 pub enum Target {

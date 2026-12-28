@@ -19,6 +19,33 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Start from a post or a new message, join, rename or leave | `Channel::start_thread`, `Client::thread` |
 | Manage roles, moderate membership or schedule events | `Server`, `Member`, `ScheduledEvent` |
 | Read and edit the bot account | `Client::profile`, `update_profile`, `upload_avatar` |
+| Search, forward, follow announcements or vote | `Channel::search`, `forward`, `follow_into`, `vote`, `Poll` |
+| Open or leave a group conversation | `Client::open_dm`, `Client::dm` |
+| Manage invites, read hook metadata or add emoji | `Server::invites`, `create_invite`, `hooks`, `add_emoji`, `Client::revoke_invite` |
+| Join, leave, ring, decline or disconnect a participant | `Client::voice` |
+| Play a local Ogg Opus clip | [Voice feature](../voice.md) |
+
+## Gateway events
+
+Torero projects the fields it needs, not a complete copy of Matador's client state.
+`READY` exposes server IDs, DM IDs and the bot ID when present. Server updates
+are observations, not permission changes you can rely on for authorization.
+
+| Events | Fields available |
+| --- | --- |
+| `INTERACTION` | Kind, name, ID, token, options, selections and consistent context IDs |
+| `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` | Channel and message IDs, content and author when supplied on create or update |
+| `REACTION_ADD`, `REACTION_REMOVE` | Channel, message, user and emoji |
+| `SERVER_CREATE`, `SERVER_UPDATE`, `SERVER_DELETE` | Server ID |
+| `CHANNEL_CREATE`, `CHANNEL_DELETE` | Server and channel IDs |
+| `MEMBER_JOIN`, `MEMBER_UPDATE`, `MEMBER_LEAVE` | Server and user IDs |
+| `USER_UPDATE`, `ME_UPDATE`, `DM_CREATE`, `DM_DELETE` | Affected user or conversation ID |
+| `TYPING_START`, `VOICE`, `VOICE_END` | Channel and user IDs |
+| `VOICE_MOVE` | Destination channel or an explicit null for disconnect |
+
+Unknown names and incomplete activity projections become `Ignored`. `Gateway`
+skips those frames. `Bot::with_events` forwards non-interaction events to a
+bounded queue. A consumer that needs every event should drive `Gateway` directly.
 
 ## Boundaries
 
@@ -69,7 +96,9 @@ publication.
 | --- | --- | --- |
 | Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
 | Message pagination, reply targets, reactions, pins and typing | [Bjarnos bot API groups](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L71-L255) | Request paths, escaping, queries and bodies |
-| Channels, threads, uploads, membership, roles, events and single-command creation | [Community bot API](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/api.py) | Mock requests and responses. Creation helpers accept a decimal string ID or an object with `id`. Lists expect arrays. |
+| Channels, threads, uploads, membership, roles, events, polls, DMs, invites, hooks and single-command creation | [Community bot API](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/api.py) | Mock requests and responses. Creation helpers accept a decimal string ID or an object with `id`. Lists expect arrays. |
+| Event names and ID shapes | [Dispatch](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/core.py#L63-L70), [cache](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/cache.py#L58-L107) | Fixtures, not a promise that Matador emits every field on every event |
+| Calls | [Community voice client](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/voice.py) | Mock HTTP, real local UDP peers, Opus packet comparison |
 | Bot account profile, built-in avatar and media upload | [Bot](https://matador.bjarnos.dev/matador.html), [Account](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L743-L755), [Files](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L323-L347) | Fixtures assume a JSON string media name and a string profile ID. No live edits. |
 
 The owner of a developer application is not the bot account. A profile

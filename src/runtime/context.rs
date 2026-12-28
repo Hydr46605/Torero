@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::error::Result;
 use crate::events::{
     InteractionContextIds, InteractionEvent, InteractionKind, InteractionOptionValue,
@@ -7,12 +9,16 @@ use crate::ids::MatadorId;
 /// The normalized interaction received by a handler. Missing or contradictory
 /// context IDs are `None`. Always check authorization on the current event.
 pub struct Context {
-    interaction: InteractionEvent,
+    interaction: Arc<InteractionEvent>,
 }
 
 // Keep typed views of one event together so handlers never decode option JSON.
 impl Context {
     pub fn new(interaction: InteractionEvent) -> Self {
+        Self::shared(Arc::new(interaction))
+    }
+
+    pub(super) fn shared(interaction: Arc<InteractionEvent>) -> Self {
         Self { interaction }
     }
 

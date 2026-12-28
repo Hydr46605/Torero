@@ -10,10 +10,7 @@ pub struct InteractionToken(String);
 
 impl InteractionToken {
     pub fn parse(value: &str) -> Result<Self> {
-        if matches!(value, "" | "." | "..") || value.chars().any(char::is_control) {
-            return Err(Error::InvalidInteractionToken);
-        }
-        Ok(Self(value.to_owned()))
+        Self::try_from(value.to_owned())
     }
 
     pub(crate) fn as_str(&self) -> &str {
@@ -25,7 +22,10 @@ impl TryFrom<String> for InteractionToken {
     type Error = Error;
 
     fn try_from(value: String) -> Result<Self> {
-        Self::parse(&value)
+        if matches!(value.as_str(), "" | "." | "..") || value.chars().any(char::is_control) {
+            return Err(Error::InvalidInteractionToken);
+        }
+        Ok(Self(value))
     }
 }
 

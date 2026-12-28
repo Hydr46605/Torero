@@ -4,12 +4,13 @@
 
 <p align="center">
   <strong>Build Matador bots in Rust.</strong><br>
-  Async HTTP, WebSocket events and an optional command runtime.
+  Route commands, follow gateway events and play audio over WebRTC.
 </p>
 
 <p align="center">
   <a href="docs/getting-started.md">Run a bot</a> |
   <a href="docs/recipes.md">Recipes</a> |
+  <a href="docs/voice.md">Voice</a> |
   <a href="docs/architecture/overview.md">API coverage</a> |
   <a href="CHANGELOG.md">Changes</a> |
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -53,12 +54,11 @@ use torero::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let client = Client::new(BotToken::from_env()?)?;
     let mut router = Router::new();
-    router.command(Command::chat("ping", "Check the connection"), |_| async {
+    router.chat("ping", "Check the connection", |_| async {
         Ok(Reply::private_message("Pong!"))
     })?;
-    Bot::new(client, router).run().await
+    Bot::from_env(router)?.run().await
 }
 ```
 
@@ -68,10 +68,23 @@ when deploying to a test server, or deliberately choose `Scope::Global`.
 The runtime refuses an empty command list. The low-level `Client` accepts an
 empty slice to clear a scope explicitly.
 
+Set `MATADOR_TOKEN` in the process environment. Torero does not load `.env`.
 To add a single command while preserving others, use `Client::create_command`.
 See [recipes](docs/recipes.md) for component routing, attachments and profile edits.
 
-## Choose the right layer
+## What are you building?
+
+| Task | Start here |
+| --- | --- |
+| Answer buttons, menus, forms or suggestions | [Route a component](docs/recipes.md#interactive-replies) |
+| Attach an audio file to a message | [Upload a clip](docs/recipes.md#send-an-audio-attachment) |
+| Play audio in a call | [Enable WebRTC playback](docs/voice.md) |
+| Post a poll or start a thread | [Channel recipes](docs/recipes.md#post-a-poll) |
+| Run events, assign roles or manage DMs | [Resource scopes](docs/architecture/overview.md) |
+| Observe messages alongside commands | [Subscribe to events](docs/recipes.md#observe-events-alongside-commands) |
+| Switch the bot's picture | [Avatar example](docs/recipes.md#change-the-bot-avatar) |
+
+## Runtime and transport
 
 - `Client` handles identity, commands, answers, message history, replies,
   reactions, pins, typing and profile edits. Clones share a pool and send limits.
@@ -86,7 +99,9 @@ See [recipes](docs/recipes.md) for component routing, attachments and profile ed
   its deadline. Do not send a second initial answer from a managed handler.
 
 Set `default-features = false` to omit the interaction runtime. Transport I/O
-still requires a Tokio executor with time and networking enabled.
+still requires a Tokio executor with time and networking enabled. Add
+`features = ["voice"]` only for Opus playback. Sending audio attachments
+and exchanging SDP work without that feature.
 
 ## Reference
 
@@ -95,8 +110,9 @@ Rust API. The [coverage notes](docs/architecture/overview.md) distinguish
 documented behavior from community observations. Read [security guidance](SECURITY.md)
 before deploying a bot with permissions to manage a server.
 
-AI tools assisted development. [What that means](CONTRIBUTING.md#ai-assisted-development)
-for contributors and for the messages your bot receives.
+**AI-assisted development.** Contributors used AI tools while writing and
+testing Torero. The SDK does not send your messages to an AI service.
+[Development policy](CONTRIBUTING.md#ai-assisted-development)
 
 Code and documentation: [MIT](LICENSE). The transport and worker model
 originated in [Quesadilla](https://github.com/Hydr46605/Quesadilla/tree/v1.1.0).

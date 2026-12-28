@@ -24,9 +24,9 @@ pub(crate) async fn read_api_response(
     if status.is_success() {
         return Ok(body);
     }
-    // An interaction error can echo the secret path in raw or encoded form.
+    // The server may echo a secret path, an SDP offer or a private query.
     let details = match request.route {
-        Route::Interaction => ApiErrorBody::default(),
+        Route::Interaction | Route::Sensitive(_) => ApiErrorBody::default(),
         Route::Standard(_) => safe_error_details(&body, token),
     };
     Err(matador_api_error(request, status, details))
@@ -61,7 +61,13 @@ fn safe_error_details(body: &[u8], token: &BotToken) -> ApiErrorBody {
 }
 
 async fn read_response_body(response: Response) -> Result<Vec<u8>> {
-    let mut body = Vec::new();
+    let length = response.content_length().unwrap_or(0);
+    if length > MAX_RESPONSE_BYTES as u64 {
+        return Err(Error::ResponseBodyTooLarge {
+            limit: MAX_RESPONSE_BYTES,
+        });
+    }
+    let mut body = Vec::with_capacity(length as usize);
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(|error| error.without_url())?;

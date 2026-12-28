@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct MatadorId(String);
 
 impl MatadorId {
@@ -25,7 +25,10 @@ impl TryFrom<String> for MatadorId {
     type Error = Error;
 
     fn try_from(value: String) -> Result<Self> {
-        Self::parse(&value)
+        if !is_valid_id(&value) {
+            return Err(Error::InvalidMatadorId);
+        }
+        Ok(Self(value))
     }
 }
 
@@ -42,7 +45,7 @@ impl fmt::Display for MatadorId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct ServerId(MatadorId);
 
 impl ServerId {
@@ -63,7 +66,7 @@ impl TryFrom<String> for ServerId {
     type Error = Error;
 
     fn try_from(value: String) -> Result<Self> {
-        Self::parse(&value)
+        MatadorId::try_from(value).map(Self)
     }
 }
 

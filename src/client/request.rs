@@ -32,13 +32,14 @@ const INTERACTION_POLICY: RequestPolicy = RequestPolicy {
 
 pub(crate) enum Route {
     Standard(&'static str),
+    Sensitive(&'static str),
     Interaction,
 }
 
 impl Route {
     pub(crate) fn pattern(&self) -> &'static str {
         match self {
-            Self::Standard(pattern) => pattern,
+            Self::Standard(pattern) | Self::Sensitive(pattern) => pattern,
             Self::Interaction => "/interactions/{id}/{token}",
         }
     }
@@ -60,6 +61,12 @@ pub(crate) struct RequestSpec {
 }
 
 impl RequestSpec {
+    pub(super) fn private_once(mut self) -> Self {
+        self.route = Route::Sensitive(self.route.pattern());
+        self.policy.rate_limit_retries = 0;
+        self
+    }
+
     pub(super) fn new(method: Method, route: &'static str, path: impl Into<String>) -> Self {
         Self {
             method,

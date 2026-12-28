@@ -13,6 +13,42 @@ use crate::token::BotToken;
 use reqwest::Url;
 
 #[tokio::test]
+async fn burst_exceeding_queue_capacity_delivers_each_answer_once() {
+    let http = MockServer::start().await;
+    const COUNT: usize = 256;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(COUNT as u64)
+        .mount(&http)
+        .await;
+    let mut router = Router::new();
+    router
+        .chat("ping", "Check", |ctx| async move {
+            Ok(Reply::private_message(ctx.interaction_id().as_str()))
+        })
+        .unwrap();
+    let workers = InteractionWorkers::new(test_client(&http), Arc::new(router));
+    for id in 1..=COUNT {
+        let mut event = interaction("ping");
+        event.id = MatadorId::parse(&id.to_string()).unwrap();
+        workers.submit(event).await.unwrap();
+    }
+    workers.shutdown().await;
+    let requests = http.received_requests().await.unwrap();
+    let mut ids = std::collections::HashSet::new();
+    for request in requests {
+        let body: serde_json::Value = request.body_json().unwrap();
+        let id = body["content"].as_str().unwrap();
+        assert_eq!(
+            request.url.path(),
+            format!("/api/v1/interactions/{id}/interaction-token")
+        );
+        assert!(ids.insert(id.to_owned()));
+    }
+    assert_eq!(ids.len(), COUNT);
+}
+
+#[tokio::test]
 // 32 lines: one concurrency scenario needs explicit worker arrangement, blocking, release order, and shutdown.
 async fn worker_count_bounds_concurrent_handlers() {
     let server = MockServer::start().await;

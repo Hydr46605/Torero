@@ -234,6 +234,10 @@ async fn audio_uploads_are_bound_to_the_destination_channel() {
         .unwrap();
     let message = MessagePayload::default().with_file(file);
     assert!(matches!(
+        client.edit_message(&id, &matador_id("7"), &message).await,
+        Err(Error::InvalidInput(_))
+    ));
+    assert!(matches!(
         client.send_message(&matador_id("6"), &message).await,
         Err(Error::InvalidInput(_))
     ));

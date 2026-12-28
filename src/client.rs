@@ -2,15 +2,20 @@ mod account;
 mod answers;
 mod channel;
 mod conversations;
+mod delivery;
+mod direct;
 mod files;
+mod integrations;
 mod members;
 mod messages;
 mod registration;
 pub(super) mod request;
 mod servers;
 mod threads;
+mod voice;
 
 pub use conversations::Channel;
+pub use direct::Conversation;
 pub use members::Member;
 pub use servers::Server;
 pub use threads::Thread;
@@ -38,6 +43,8 @@ pub struct Client {
     base_url: Url,
     token: Arc<BotToken>,
     channel_messages: Arc<ChannelMessageLimiter>,
+    #[cfg(feature = "voice")]
+    pub(crate) playback: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -65,6 +72,8 @@ impl Client {
             base_url,
             token: token.into(),
             channel_messages: Arc::new(ChannelMessageLimiter::default()),
+            #[cfg(feature = "voice")]
+            playback: Arc::new(tokio::sync::Semaphore::new(1)),
         })
     }
 

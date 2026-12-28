@@ -16,7 +16,9 @@ impl Client {
     /// Apply only the supplied fields to the bot account. Never retried.
     pub async fn update_profile(&self, patch: &ProfilePatch) -> Result<()> {
         patch.validate()?;
-        let request = RequestSpec::new(Method::PATCH, "/me", "/me").json(patch)?;
+        let request = RequestSpec::new(Method::PATCH, "/me", "/me")
+            .private_once()
+            .json(patch)?;
         self.send(request).await?;
         Ok(())
     }
@@ -25,7 +27,7 @@ impl Client {
     /// checks the file signature only; Matador validates the image itself.
     pub async fn upload_avatar(&self, image: Vec<u8>) -> Result<Avatar> {
         let mime = image_type(&image)?;
-        let mut request = RequestSpec::new(Method::POST, "/media", "/media");
+        let mut request = RequestSpec::new(Method::POST, "/media", "/media").private_once();
         request.body = Some((mime, image.into()));
         let body = self.send(request).await?;
         let name: String = serde_json::from_slice(&body)?;

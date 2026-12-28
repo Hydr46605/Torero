@@ -5,23 +5,59 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum InteractionOptionValue {
     Text(String),
     Number(f64),
     Flag(bool),
 }
 
+impl<'de> Deserialize<'de> for InteractionOptionValue {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        decoder.deserialize_any(Scalar)
+    }
+}
+
+// Dispatch directly on the wire type instead of attempting each enum variant.
+struct Scalar;
+
+impl Visitor<'_> for Scalar {
+    type Value = InteractionOptionValue;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a scalar option")
+    }
+
+    fn visit_str<E: Error>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(InteractionOptionValue::Text(value.to_owned()))
+    }
+
+    fn visit_bool<E: Error>(self, value: bool) -> Result<Self::Value, E> {
+        Ok(InteractionOptionValue::Flag(value))
+    }
+
+    fn visit_f64<E: Error>(self, value: f64) -> Result<Self::Value, E> {
+        Ok(InteractionOptionValue::Number(value))
+    }
+
+    fn visit_i64<E: Error>(self, value: i64) -> Result<Self::Value, E> {
+        self.visit_f64(value as f64)
+    }
+
+    fn visit_u64<E: Error>(self, value: u64) -> Result<Self::Value, E> {
+        self.visit_f64(value as f64)
+    }
+}
+
 /// Normalized options from a command or form. Explicit nulls count as absent.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InteractionOptions {
-    values: BTreeMap<String, InteractionOptionValue>,
+    values: BTreeMap<String, Option<InteractionOptionValue>>,
 }
 
 impl InteractionOptions {
     pub fn get(&self, name: &str) -> Option<&InteractionOptionValue> {
-        self.values.get(name)
+        self.values.get(name).and_then(Option::as_ref)
     }
 
     pub fn len(&self) -> usize {
@@ -115,12 +151,9 @@ impl OptionEntries {
         Ok(())
     }
 
-    fn finish(self) -> InteractionOptions {
-        let values = self
-            .0
-            .into_iter()
-            .filter_map(|(name, value)| value.map(|value| (name, value)))
-            .collect();
-        InteractionOptions { values }
+    fn finish(mut self) -> InteractionOptions {
+        // Keep nulls until duplicate detection has seen every key.
+        self.0.retain(|_, value| value.is_some());
+        InteractionOptions { values: self.0 }
     }
 }

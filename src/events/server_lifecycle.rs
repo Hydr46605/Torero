@@ -1,45 +1,44 @@
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
-use crate::error::Result;
 use crate::ids::ServerId;
 
 const MAX_SERVER_NESTING_DEPTH: usize = 2;
 
 #[derive(Deserialize)]
-struct ServerLifecycleEnvelope {
-    #[serde(rename = "d")]
-    payload: Option<serde_json::Value>,
+struct ServerWire<'a> {
+    #[serde(borrow)]
+    id: Option<&'a RawValue>,
+    server_id: Option<ServerId>,
+    server: Option<&'a RawValue>,
 }
 
-pub(crate) fn parse_server_lifecycle_id(text: &str) -> Result<Option<ServerId>> {
-    let envelope: ServerLifecycleEnvelope = serde_json::from_str(text)?;
-    Ok(envelope.payload.as_ref().and_then(server_id_from_payload))
+pub(super) fn parse_server_lifecycle_id(text: &str) -> Option<ServerId> {
+    resolve(text, 0)
 }
 
-fn server_id_from_payload(payload: &serde_json::Value) -> Option<ServerId> {
-    let mut current = payload;
-    for _ in 0..=MAX_SERVER_NESTING_DEPTH {
-        match current {
-            serde_json::Value::String(id) => return ServerId::parse(id).ok(),
-            serde_json::Value::Object(fields) => {
-                if let Some(id) = direct_server_id(fields) {
-                    return Some(id);
-                }
-                current = fields.get("server")?;
-            }
-            _ => return None,
-        }
+fn resolve(text: &str, depth: usize) -> Option<ServerId> {
+    if depth > MAX_SERVER_NESTING_DEPTH {
+        return None;
     }
-    None
-}
-
-fn direct_server_id(fields: &serde_json::Map<String, serde_json::Value>) -> Option<ServerId> {
-    parse_server_id_field(fields.get("id"))
-        .or_else(|| parse_server_id_field(fields.get("server_id")))
-}
-
-fn parse_server_id_field(value: Option<&serde_json::Value>) -> Option<ServerId> {
-    value
-        .and_then(serde_json::Value::as_str)
-        .and_then(|id| ServerId::parse(id).ok())
+    if text.starts_with('"') {
+        return serde_json::from_str(text).ok();
+    }
+    if !text.starts_with('{') {
+        return None;
+    }
+    let ServerWire {
+        id,
+        server_id,
+        server,
+    } = serde_json::from_str::<ServerWire<'_>>(text).ok()?;
+    // Some snapshots carry a boolean id alongside the actual server_id.
+    let id = id.and_then(|value| serde_json::from_str::<ServerId>(value.get()).ok());
+    let nested = match server {
+        Some(value) => Some(resolve(value.get(), depth + 1)?),
+        None => None,
+    };
+    let mut ids = [id, server_id, nested].into_iter().flatten();
+    let first = ids.next()?;
+    ids.all(|id| id == first).then_some(first)
 }

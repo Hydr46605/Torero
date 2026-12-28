@@ -1,4 +1,7 @@
-//! Async, unofficial Rust SDK for Matador bots.
+//! # Torero
+//!
+//! Build [Matador](https://matador.chat) bots with Tokio. This is a community
+//! library, not an official Matador SDK.
 //!
 //! Use [`Client`] for HTTP calls and [`Gateway`] for streamed events.
 //! The default `runtime` feature adds command routing and managed reply deadlines.
@@ -6,18 +9,39 @@
 //!
 //! This library does not set a tracing subscriber, load `.env` or register commands
 //! on startup. The application chooses what to publish and when to stop.
+//!
+//! ## Pick an entry point
+//!
+//! - [Commands](commands), [components] and [interactions] describe the wire payloads.
+//! - [`Client::server`], [`Client::channel`] and [`Client::thread`] scope requests by ID.
+//! - [`events::parse_gateway_event`] decodes a frame without I/O. Use [`Gateway::listen`]
+//!   to receive events in order after `READY`.
+//! - [`Client::voice`] handles call signaling. Enable the `voice` feature for
+//!   direct UDP playback of local Ogg Opus clips.
+//!
+//! Use a bot credential from the developer portal. Never log raw frames, request
+//! URLs or SDP. Missing permissions and absent message content are not retriable.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
+/// HTTP client and borrowed resource scopes. Clones share the transport.
 pub mod client;
+/// Command definitions, registration scopes and decimal permission masks.
 pub mod commands;
+/// Matador cards, links, buttons, menus and forms.
 pub mod components;
 mod error;
+/// Gateway projections and normalized interaction data.
 pub mod events;
+/// WebSocket transport with bounded handshake, frame sizes and reconnection.
 pub mod gateway;
 mod gateway_shard;
 mod gateway_state;
+/// Validated decimal IDs that preserve their string representation.
 pub mod ids;
+/// Initial replies, deferred responses and redacted interaction credentials.
 pub mod interactions;
+/// Channel messages, replies, polls and channel-bound attachments.
 pub mod messages;
 mod origin;
 pub mod profile;
@@ -27,6 +51,7 @@ mod response;
 #[cfg(feature = "runtime")]
 pub mod runtime;
 mod token;
+pub mod voice;
 
 pub use client::Client;
 pub use commands::{Command, Scope};
@@ -44,6 +69,10 @@ pub use token::BotToken;
 #[doc = include_str!("../docs/recipes.md")]
 struct Readme;
 
+#[cfg(all(doctest, feature = "voice"))]
+#[doc = include_str!("../docs/voice.md")]
+struct VoiceGuide;
+
 /// Common types for writing a bot. No executor or macros are imported.
 pub mod prelude {
     pub use crate::commands::{CommandKind, CommandOption, CommandOptionKind, PermissionMask};
@@ -52,7 +81,7 @@ pub mod prelude {
     };
     pub use crate::events::{GatewayEvent, InteractionKind};
     pub use crate::ids::{MatadorId, ServerId};
-    pub use crate::messages::{Message, MessagePage, MessagePayload};
+    pub use crate::messages::{Message, MessagePage, MessagePayload, Poll};
     pub use crate::profile::{Avatar, ProfilePatch};
     #[cfg(feature = "runtime")]
     pub use crate::{Bot, Context, Router};

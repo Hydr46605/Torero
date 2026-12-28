@@ -25,6 +25,15 @@ impl Router {
         Self::default()
     }
 
+    /// Define a chat command and handler together. Use `command` for typed options.
+    pub fn chat<F, Fut>(&mut self, name: &str, about: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Reply>> + Send + 'static,
+    {
+        self.command(Command::chat(name, about), handler)
+    }
+
     /// Commands in registration order. Component routes are not commands.
     pub fn commands(&self) -> &[Command] {
         &self.commands
@@ -108,7 +117,23 @@ impl Router {
         let Some(handler) = self.lookup(event) else {
             return Ok(None);
         };
-        let reply = handler(Context::new(event.clone())).await?;
+        Self::invoke(handler, Context::new(event.clone())).await
+    }
+
+    /// Dispatch without copying the event's option map or selected values.
+    pub async fn route_owned(&self, event: InteractionEvent) -> Result<Option<Reply>> {
+        self.route_shared(Arc::new(event)).await
+    }
+
+    pub(super) async fn route_shared(&self, event: Arc<InteractionEvent>) -> Result<Option<Reply>> {
+        let Some(handler) = self.lookup(&event) else {
+            return Ok(None);
+        };
+        Self::invoke(handler, Context::shared(event)).await
+    }
+
+    async fn invoke(handler: &Handler, context: Context) -> Result<Option<Reply>> {
+        let reply = handler(context).await?;
         reply.validate()?;
         Ok(Some(reply))
     }

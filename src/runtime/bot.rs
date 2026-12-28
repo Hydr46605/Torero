@@ -1,6 +1,8 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use tokio::sync::mpsc;
+
 use super::Router;
 use super::workers::InteractionWorkers;
 use crate::events::GatewayEvent;
@@ -15,6 +17,7 @@ pub struct Bot {
     client: Client,
     gateway: Gateway,
     router: Router,
+    events: Option<mpsc::Sender<GatewayEvent>>,
 }
 
 impl Bot {
@@ -23,7 +26,24 @@ impl Bot {
             gateway: client.gateway(),
             client,
             router,
+            events: None,
         }
+    }
+
+    /// Use the process bot token without registering commands.
+    pub fn from_env(router: Router) -> Result<Self> {
+        Ok(Self::new(
+            Client::new(crate::BotToken::from_env()?)?,
+            router,
+        ))
+    }
+
+    /// Observe non-interaction events without delaying replies. If the supplied
+    /// bounded channel fills, the newest observation is dropped with a warning.
+    #[must_use]
+    pub fn with_events(mut self, events: mpsc::Sender<GatewayEvent>) -> Self {
+        self.events = Some(events);
+        self
     }
 
     #[must_use]
@@ -63,17 +83,25 @@ impl Bot {
         let result = tokio::select! {
             biased;
             () = shutdown => Ok(()),
-            result = self.gateway.listen(|event| dispatch(&workers, event)) => result,
+            result = self.gateway.listen(|event| dispatch(&workers, self.events.as_ref(), event)) => result,
         };
         workers.shutdown().await;
         result
     }
 }
 
-async fn dispatch(workers: &InteractionWorkers, event: GatewayEvent) {
-    if let GatewayEvent::Interaction(event) = event
-        && let Err(error) = workers.submit(event).await
+async fn dispatch(
+    workers: &InteractionWorkers,
+    events: Option<&mpsc::Sender<GatewayEvent>>,
+    event: GatewayEvent,
+) {
+    if let GatewayEvent::Interaction(event) = event {
+        if let Err(error) = workers.submit(event).await {
+            tracing::warn!(%error, "dropping an interaction");
+        }
+    } else if let Some(events) = events
+        && let Err(mpsc::error::TrySendError::Full(_)) = events.try_send(event)
     {
-        tracing::warn!(%error, "dropping an interaction");
+        tracing::warn!("event observation queue full");
     }
 }

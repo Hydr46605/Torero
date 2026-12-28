@@ -88,11 +88,11 @@ fn lifecycle_events_without_payload_stay_ignored() {
 }
 
 #[test]
-fn server_update_events_stay_ignored() {
+fn server_update_events_report_the_server() {
     let event = parse_gateway_event(r#"{"t":"SERVER_UPDATE","d":{"id":"123"}}"#)
         .expect("valid SERVER_UPDATE");
 
-    assert_eq!(event, GatewayEvent::Ignored);
+    assert!(matches!(event, GatewayEvent::ServerUpdated(id) if id.as_str()=="123"));
 }
 
 #[test]

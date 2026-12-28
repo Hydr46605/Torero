@@ -34,6 +34,21 @@ async fn send_clip(client: &Client, channel: &MatadorId, ogg: Vec<u8>) -> Result
 }
 ```
 
+## Post a poll
+
+Choices keep their order. `channel.vote(&message_id, &[0])` selects the first
+choice as the bot. Creating a poll does not cast a vote.
+
+```rust,no_run
+use torero::prelude::*;
+
+async fn choose_time(client: &Client, channel: &MatadorId) -> Result<()> {
+    let poll = Poll::new("When should we meet?", &["Morning", "Afternoon"], 24)?;
+    let message = MessagePayload::default().with_poll(poll);
+    client.send_message(channel, &message).await
+}
+```
+
 ## Start a discussion
 
 ```rust,no_run
@@ -56,6 +71,31 @@ async fn schedule(client: &Client, server: &ServerId, start: u64) -> Result<()> 
     let end = start.checked_add(3600).ok_or(Error::InvalidInput("time overflow"))?;
     let event = ScheduledEvent::new("Office hours", "Studio", start..end)?;
     client.server(server).schedule(&event).await
+}
+```
+
+## Observe events alongside commands
+
+`with_events` sends observations to a bounded Tokio channel. It does not send
+interaction tokens to the observer. Keep draining it: when full, the newest
+observation is dropped so a stalled consumer cannot delay command answers.
+Use `Gateway::listen` instead when your application needs backpressure.
+
+```rust,no_run
+use torero::prelude::*;
+
+async fn run(bot: Bot) -> Result<()> {
+    let (events, mut feed) = tokio::sync::mpsc::channel(32);
+    let listener = bot.with_events(events).run();
+    let observe = async {
+        while let Some(event) = feed.recv().await {
+            if let GatewayEvent::Ready(ready) = event {
+                println!("Connected to {} servers", ready.server_ids().len());
+            }
+        }
+    };
+    let (result, ()) = tokio::join!(listener, observe);
+    result
 }
 ```
 

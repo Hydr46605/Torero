@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.0.0] - 2026-12-28
+
+First stable Rust API for the documented bot workflows. SemVer applies to
+Torero's public API. It cannot freeze Matador's server behavior.
+
+### New in 1.0
+
+- Play Ogg Opus clips in calls with the optional `voice` feature. Exchange
+  SDP, leave a specific seat, ring, decline and disconnect without that feature.
+- Create polls, vote, forward, search, follow announcements and manage DMs.
+  List and revoke invites, inspect webhook metadata and manage server emoji.
+- Use `Router::chat` and `Bot::from_env` for small bots. Observe activity
+  alongside commands with `Bot::with_events` and a bounded Tokio channel.
+- Decode member, channel, reaction, message deletion, DM and voice events.
+  Read bot and conversation IDs in `READY` when present.
+- Avoid copying interaction option maps in workers. Reject ambiguous nested
+  identities and redact errors that could reflect private signaling data.
+
+### Upgrading from 0.2
+
+Include a wildcard arm when matching the non-exhaustive `GatewayEvent` enum.
+`SERVER_UPDATE` now emits `ServerUpdated` instead of `Ignored`. Edit only
+mutable message fields: edits containing attachments or reply targets now
+return an error locally. Registration remains explicit.
+
+### Verification boundary
+
+HTTP and gateway tests use local fixtures. Two WebRTC peers verify send-only
+audio on loopback. Live Matador calls, production profile changes and server
+administration have not been verified against a production account. The
+player uses direct UDP and does not automatically follow moderator moves.
+
 ## [0.2.0] - 2026-12-28
 
 ### Server and channel tools

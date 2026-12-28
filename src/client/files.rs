@@ -30,6 +30,7 @@ impl Channel<'_> {
         let path = format!("/channels/{}/files", self.id);
         let mut request =
             RequestSpec::new(Method::POST, "/channels/{channel}/files", path).query("name", name);
+        request = request.private_once();
         request.body = Some((mime_type(name), bytes.into()));
         let upload: Upload = self.client.decode(request).await?;
         Ok(Attachment::new(self.id.clone(), upload.id))

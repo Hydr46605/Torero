@@ -40,6 +40,36 @@ pub enum MessagePage {
     Around(MatadorId),
 }
 
+/// A poll with ordered choices. Vote indices start at zero.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Poll {
+    question: String,
+    choices: Vec<String>,
+    hours: u32,
+}
+
+impl Poll {
+    pub fn new(question: &str, choices: &[&str], hours: u32) -> Result<Self> {
+        let mut unique = std::collections::HashSet::new();
+        if question.trim().is_empty()
+            || hours == 0
+            || choices.len() < 2
+            || choices
+                .iter()
+                .any(|s| s.trim().is_empty() || !unique.insert(s.trim()))
+        {
+            return Err(crate::Error::InvalidInput(
+                "poll needs a question, distinct choices and a positive duration",
+            ));
+        }
+        Ok(Self {
+            question: question.to_owned(),
+            choices: choices.iter().map(|s| s.to_string()).collect(),
+            hours,
+        })
+    }
+}
+
 /// A file returned by a channel upload. Only the file ID goes on the wire.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
@@ -69,6 +99,8 @@ impl Serialize for Attachment {
 #[must_use]
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MessagePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poll: Option<Poll>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     files: Vec<Attachment>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,6 +118,20 @@ pub struct MessagePayload {
 }
 
 impl MessagePayload {
+    pub fn with_poll(mut self, poll: Poll) -> Self {
+        self.poll = Some(poll);
+        self
+    }
+
+    pub(crate) fn validate_edit(&self) -> Result<()> {
+        if !self.files.is_empty() || self.reply_to.is_some() {
+            return Err(crate::Error::InvalidInput(
+                "edits cannot change files or reply targets",
+            ));
+        }
+        self.validate()
+    }
+
     pub fn with_file(mut self, file: Attachment) -> Self {
         self.files.push(file);
         self

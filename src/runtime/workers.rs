@@ -148,23 +148,23 @@ async fn process_job_isolated(job: InteractionJob, client: &Client, router: &Rou
 }
 
 async fn process_interaction_job(job: InteractionJob, client: &Client, router: &Router) {
-    let interaction = job.interaction;
     let Some(budget) = interaction_budget(job.arrived_at, Instant::now()) else {
         tracing::warn!("interaction expired before its handler could start");
         return;
     };
-    let Some(response) = route_within_budget(&interaction, router, &budget).await else {
+    let interaction: Arc<InteractionEvent> = job.interaction.into();
+    let Some(response) = route_within_budget(interaction.clone(), router, &budget).await else {
         return;
     };
     answer_within_budget(&interaction, client, &response, &budget).await;
 }
 
 async fn route_within_budget(
-    interaction: &InteractionEvent,
+    interaction: Arc<InteractionEvent>,
     router: &Router,
     budget: &InteractionBudget,
 ) -> Option<Reply> {
-    let routing = router.route(interaction);
+    let routing = router.route_shared(interaction);
     match tokio::time::timeout_at(budget.handler_deadline, routing).await {
         Ok(result) if Instant::now() < budget.handler_deadline => match result {
             Ok(reply) => reply,

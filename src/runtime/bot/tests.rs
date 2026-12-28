@@ -23,6 +23,7 @@ async fn fixture(router: Router) -> (Bot, MockServer, TcpListener) {
         client: Client::with_origin(http.uri().parse().unwrap(), token()).unwrap(),
         gateway: Gateway::with_origin(ws_origin.parse().unwrap(), token()).unwrap(),
         router,
+        events: None,
     };
     (bot, http, listener)
 }
@@ -44,6 +45,37 @@ async fn command(socket: &mut Socket, id: &str, name: &str) {
         "kind":"chat", "name":name, "id":id, "token":"loopback"
     }});
     socket.send(Message::text(frame.to_string())).await.unwrap();
+}
+
+#[tokio::test]
+async fn stalled_observer_cannot_block_a_command_or_receive_its_token() {
+    let mut router = Router::new();
+    router
+        .command(Command::chat("ping", "Check"), |_| async {
+            Ok(Reply::public_message("Pong"))
+        })
+        .unwrap();
+    let (bot, http, listener) = fixture(router).await;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let scenario = async {
+        let mut socket = connected(&listener).await;
+        ready(&mut socket).await;
+        let frame = r#"{"t":"VOICE_MOVE","d":{"channel_id":"2"}}"#;
+        socket.send(Message::text(frame)).await.unwrap();
+        let pong = expected_reply(&http, "1", json!({"content":"Pong"})).await;
+        command(&mut socket, "1", "ping").await;
+        pong.wait_until_satisfied().await;
+        assert!(matches!(rx.recv().await, Some(GatewayEvent::Ready(_))));
+        socket.send(Message::text(frame)).await.unwrap();
+        assert!(matches!(rx.recv().await, Some(GatewayEvent::Voice(_))));
+    };
+    timeout(
+        Duration::from_secs(5),
+        bot.with_events(tx).run_until(scenario),
+    )
+    .await
+    .unwrap()
+    .unwrap();
 }
 
 #[tokio::test]

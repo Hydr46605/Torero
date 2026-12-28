@@ -26,7 +26,7 @@ impl Client {
         message_id: &MatadorId,
         message: &MessagePayload,
     ) -> Result<()> {
-        message.validate_for(channel_id)?;
+        message.validate_edit()?;
         let path = format!("/channels/{channel_id}/messages/{message_id}");
         let request = RequestSpec::new(
             Method::PATCH,

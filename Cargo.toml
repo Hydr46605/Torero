@@ -1,6 +1,6 @@
 [package]
 name = "torero"
-version = "0.2.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "Unofficial async Rust SDK for Matador bots, with typed HTTP, WebSocket events and an optional command runtime"
@@ -9,7 +9,7 @@ readme = "README.md"
 keywords = ["matador", "chat", "bot", "websocket", "async"]
 categories = ["api-bindings", "asynchronous"]
 include = [
-    "src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "benches/*.rs",
+    "src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "tests/tone.ogg", "benches/*.rs",
     "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
     "docs/**/*.md", "docs/ai-assisted.svg", "assets/brand/*.png", "assets/brand/NOTICE.md",
 ]
@@ -17,6 +17,7 @@ include = [
 [features]
 default = ["runtime"]
 runtime = ["tokio/rt", "tokio/macros"]
+voice = ["dep:str0m", "dep:ogg", "tokio/rt", "tokio/macros"]
 
 [[bench]]
 name = "dispatch"
@@ -27,12 +28,18 @@ required-features = ["runtime"]
 name = "bot"
 required-features = ["runtime"]
 
+[[example]]
+name = "voice"
+required-features = ["voice"]
+
 [dependencies]
 bytes = "1"
 futures-util = { version = "0.3.34", features = ["sink"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+str0m = { version = "0.26", optional = true, default-features = false, features = ["rust-crypto"] }
+ogg = { version = "0.9.2", optional = true }
 thiserror = "2.0.21"
 tokio = { version = "1.55", features = ["net", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }

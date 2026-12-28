@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::options::InteractionOptions;
 use crate::ids::{MatadorId, ServerId};
@@ -55,8 +55,16 @@ struct InteractionWire {
     options: InteractionOptions,
     #[serde(default)]
     values: Vec<String>,
-    #[serde(flatten)]
-    context: ContextWire,
+    channel_id: Option<Identity>,
+    channel: Option<Identity>,
+    server_id: Option<Identity>,
+    server: Option<Identity>,
+    person_id: Option<Identity>,
+    person: Option<Identity>,
+    user_id: Option<Identity>,
+    user: Option<Identity>,
+    message_id: Option<Identity>,
+    message: Option<Identity>,
 }
 
 impl From<InteractionWire> for InteractionEvent {
@@ -68,52 +76,82 @@ impl From<InteractionWire> for InteractionEvent {
             name: wire.name,
             options: wire.options,
             values: wire.values,
-            context: InteractionContextIds::from(wire.context),
-        }
-    }
-}
-
-#[derive(Default, Deserialize)]
-struct ContextWire {
-    channel_id: Option<serde_json::Value>,
-    channel: Option<serde_json::Value>,
-    server_id: Option<serde_json::Value>,
-    server: Option<serde_json::Value>,
-    person_id: Option<serde_json::Value>,
-    person: Option<serde_json::Value>,
-    user_id: Option<serde_json::Value>,
-    user: Option<serde_json::Value>,
-    message_id: Option<serde_json::Value>,
-    message: Option<serde_json::Value>,
-}
-
-impl From<ContextWire> for InteractionContextIds {
-    fn from(wire: ContextWire) -> Self {
-        Self {
-            channel_id: consistent_id([wire.channel_id, wire.channel]),
-            server_id: consistent_id([wire.server_id, wire.server]).map(ServerId::from_matador_id),
-            person_id: consistent_id([wire.person_id, wire.person, wire.user_id, wire.user]),
-            message_id: consistent_id([wire.message_id, wire.message]),
+            context: InteractionContextIds {
+                channel_id: consistent_id([wire.channel_id, wire.channel]),
+                server_id: consistent_id([wire.server_id, wire.server])
+                    .map(ServerId::from_matador_id),
+                person_id: consistent_id([wire.person_id, wire.person, wire.user_id, wire.user]),
+                message_id: consistent_id([wire.message_id, wire.message]),
+            },
         }
     }
 }
 
 // Never authorize a privileged action by picking the first of conflicting identities.
-fn consistent_id<const N: usize>(sources: [Option<serde_json::Value>; N]) -> Option<MatadorId> {
-    let mut values = sources.iter().flatten().map(id_from_context_value);
+fn consistent_id<const N: usize>(sources: [Option<Identity>; N]) -> Option<MatadorId> {
+    let mut values = sources.into_iter().flatten().map(|value| value.0);
     let first = values.next()??;
     values
         .all(|id| id.as_ref() == Some(&first))
         .then_some(first)
 }
 
-fn id_from_context_value(value: &serde_json::Value) -> Option<MatadorId> {
-    match value {
-        serde_json::Value::String(id) => MatadorId::parse(id).ok(),
-        serde_json::Value::Object(fields) => fields
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|id| MatadorId::parse(id).ok()),
-        _ => None,
+// A malformed source invalidates the identity, not the rest of the interaction.
+struct Identity(Option<MatadorId>);
+
+impl<'de> Deserialize<'de> for Identity {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        decoder.deserialize_any(IdentityVisitor)
+    }
+}
+
+struct IdentityVisitor;
+
+impl<'de> serde::de::Visitor<'de> for IdentityVisitor {
+    type Value = Identity;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a decimal ID or an object containing id")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Identity, E> {
+        Ok(Identity(MatadorId::parse(text).ok()))
+    }
+
+    fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Identity, M::Error> {
+        let mut seen = false;
+        let mut id = None;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "id" {
+                let item = map.next_value::<serde_json::Value>()?;
+                id = if seen {
+                    None
+                } else {
+                    item.as_str().and_then(|s| MatadorId::parse(s).ok())
+                };
+                seen = true;
+            } else {
+                map.next_value::<serde::de::IgnoredAny>()?;
+            }
+        }
+        Ok(Identity(id))
+    }
+
+    fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> Result<Identity, S::Error> {
+        while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+        Ok(Identity(None))
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Identity, E> {
+        Ok(Identity(None))
+    }
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Identity, E> {
+        Ok(Identity(None))
+    }
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Identity, E> {
+        Ok(Identity(None))
+    }
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Identity, E> {
+        Ok(Identity(None))
     }
 }
