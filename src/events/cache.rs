@@ -104,6 +104,11 @@ impl ServerCache {
         self.lock().servers.get(id).cloned()
     }
 
+    /// Bot person ID from READY, if supplied. This is not the application ID.
+    pub fn bot_id(&self) -> Option<MatadorId> {
+        self.lock().bot.clone()
+    }
+
     /// Read both subjects from one cache generation. No effective authorization is implied.
     pub fn interaction_roles(
         &self,

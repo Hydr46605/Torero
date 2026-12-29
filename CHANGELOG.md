@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.5] - 2026-12-29
+
+- Expose the bot person ID supplied by READY through `ServerCache::bot_id`.
+- Submit kick, ban and unban once and redact API error text.
+
 ## [1.9.4] - 2026-12-29
 
 - Submit channel message deletions once. Do not replay a DELETE on HTTP 429

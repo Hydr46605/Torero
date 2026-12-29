@@ -92,6 +92,30 @@ async fn channel_messages_use_the_documented_send_edit_and_delete_paths() {
 }
 
 #[tokio::test]
+async fn moderation_writes_do_not_replay_or_echo_server_text() {
+    let server = MockServer::start().await;
+    for (verb, route) in [("DELETE", "members"), ("PUT", "bans"), ("DELETE", "bans")] {
+        Mock::given(method(verb))
+            .and(path(format!("/api/v1/servers/10/{route}/20")))
+            .respond_with(json_error(429, "slow_down", "private-marker"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = contract_client(&server);
+    let server_id = torero::ids::ServerId::parse("10").unwrap();
+    let server = client.server(&server_id);
+    let member = server.member(matador_id("20"));
+    for result in [
+        member.kick().await,
+        member.ban().await,
+        member.unban().await,
+    ] {
+        assert!(!format!("{:?}", result.unwrap_err()).contains("private-marker"));
+    }
+}
+
+#[tokio::test]
 async fn channel_deletion_never_replays_after_rate_limiting() {
     let server = MockServer::start().await;
     Mock::given(method("DELETE"))

@@ -101,7 +101,7 @@ impl Member<'_> {
     pub async fn kick(&self) -> Result<()> {
         let path = format!("/servers/{}/members/{}", self.server.id, self.person);
         let request = RequestSpec::new(Method::DELETE, "/servers/{server}/members/{person}", path);
-        self.server.client.execute(request).await
+        self.server.client.execute(request.private_once()).await
     }
 
     pub async fn ban(&self) -> Result<()> {
@@ -115,6 +115,6 @@ impl Member<'_> {
     async fn change_ban(&self, method: Method) -> Result<()> {
         let path = format!("/servers/{}/bans/{}", self.server.id, self.person);
         let request = RequestSpec::new(method, "/servers/{server}/bans/{person}", path);
-        self.server.client.execute(request).await
+        self.server.client.execute(request.private_once()).await
     }
 }
