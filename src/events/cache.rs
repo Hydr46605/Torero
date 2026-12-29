@@ -3,8 +3,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+use super::permissions::Rules;
 use super::snapshot::{self, Servers};
 use super::{ChannelEvent, ReadyEvent, ServerSnapshot, server_lifecycle};
+use super::{GatewayEvent, InteractionContextIds, InteractionRoles, MemberEvent, PermissionGap};
 use crate::ids::{MatadorId, ServerId};
 use crate::{Error, Result};
 
@@ -37,6 +39,7 @@ pub struct ServerCache {
 #[derive(Default)]
 struct State {
     attached: bool,
+    bot: Option<MatadorId>,
     status: CacheStatus,
     servers: Servers,
     entries: usize,
@@ -83,6 +86,29 @@ impl ServerCache {
         self.lock().servers.get(id).cloned()
     }
 
+    /// Read both subjects from one cache generation. No effective authorization is implied.
+    pub fn interaction_roles(
+        &self,
+        ids: &InteractionContextIds,
+    ) -> std::result::Result<InteractionRoles, PermissionGap> {
+        let id = ids.server_id.as_ref().ok_or(PermissionGap::Server)?;
+        let (server, bot) = {
+            let state = self.lock();
+            if state.status != CacheStatus::Ready {
+                return Err(PermissionGap::Directory);
+            }
+            (
+                state
+                    .servers
+                    .get(id)
+                    .cloned()
+                    .ok_or(PermissionGap::Server)?,
+                state.bot.clone(),
+            )
+        };
+        server.interaction_roles(ids, bot.as_ref())
+    }
+
     /// `Some([])` means no visible servers. `None` means the directory is unavailable.
     pub fn server_ids(&self) -> Option<Vec<ServerId>> {
         let state = self.lock();
@@ -118,26 +144,29 @@ impl ServerCache {
             state.clear(CacheStatus::LimitExceeded);
         } else {
             state.entries = entries;
+            state.bot = ready.bot_id().cloned();
             state.servers = servers;
             state.status = CacheStatus::Ready;
         }
     }
 
-    pub(super) fn update(&self, kind: &str, data: Option<&RawValue>) {
-        let Some(change) = Change::decode(kind, data) else {
-            return;
-        };
+    pub(super) fn update(&self, kind: &str, data: Option<&RawValue>) -> Option<GatewayEvent> {
+        let change = Change::decode(kind, data)?;
         let mut state = self.lock();
-        if state.status != CacheStatus::Ready {
-            return;
-        }
         let Ok(change) = change else {
-            return state.clear(CacheStatus::Invalid);
+            if state.status == CacheStatus::Ready {
+                state.clear(CacheStatus::Invalid);
+            }
+            return None;
         };
-        state.apply(change);
-        if state.entries > self.limit {
-            state.clear(CacheStatus::LimitExceeded);
+        let event = change.event(kind);
+        if state.status == CacheStatus::Ready {
+            state.apply(change);
+            if state.entries > self.limit {
+                state.clear(CacheStatus::LimitExceeded);
+            }
         }
+        Some(event)
     }
 }
 
@@ -159,7 +188,7 @@ impl Drop for CacheSession<'_> {
 enum Change {
     Server(ServerId, ServerSnapshot, bool),
     Delete(ServerId),
-    Channel(ChannelEvent, bool),
+    Channel(ChannelEvent, bool, Option<Rules>),
     Member(ServerId, MatadorId, Option<Vec<MatadorId>>, bool),
 }
 
@@ -172,6 +201,30 @@ struct Membership<'a> {
 }
 
 impl Change {
+    fn event(&self, kind: &str) -> GatewayEvent {
+        use GatewayEvent as G;
+        match self {
+            Self::Server(id, _, false) => G::ServerCreated(id.clone()),
+            Self::Server(id, _, true) => G::ServerUpdated(id.clone()),
+            Self::Delete(id) => G::ServerDeleted(id.clone()),
+            Self::Channel(event, true, _) => G::ChannelCreated(event.clone()),
+            Self::Channel(event, false, _) => G::ChannelDeleted(event.clone()),
+            Self::Member(server_id, user_id, _, left) => {
+                let event = MemberEvent {
+                    server_id: server_id.clone(),
+                    user_id: user_id.clone(),
+                };
+                if *left {
+                    G::MemberLeft(event)
+                } else if kind == "MEMBER_JOIN" {
+                    G::MemberJoined(event)
+                } else {
+                    G::MemberUpdated(event)
+                }
+            }
+        }
+    }
+
     fn decode(kind: &str, data: Option<&RawValue>) -> Option<Result<Self>> {
         let payload = || data.ok_or(Error::InvalidInput("missing server update"));
         Some(match kind {
@@ -179,8 +232,8 @@ impl Change {
                 payload().and_then(|raw| Self::server(kind, raw))
             }
             "CHANNEL_CREATE" | "CHANNEL_DELETE" => payload()
-                .and_then(snapshot::object)
-                .map(|event| Self::Channel(event, kind == "CHANNEL_CREATE")),
+                .and_then(snapshot::channel_change)
+                .map(|(event, rules)| Self::Channel(event, kind == "CHANNEL_CREATE", rules)),
             "MEMBER_JOIN" | "MEMBER_UPDATE" | "MEMBER_LEAVE" => {
                 payload().and_then(|raw| Self::member(raw, kind == "MEMBER_LEAVE"))
             }
@@ -222,6 +275,7 @@ impl Change {
 
 impl State {
     fn clear(&mut self, status: CacheStatus) {
+        self.bot = None;
         self.servers = Servers::new();
         self.entries = 0;
         self.status = status;
@@ -247,14 +301,23 @@ impl State {
                     self.entries -= old.entries();
                 }
             }
-            Change::Channel(event, created) => {
+            Change::Channel(event, created, rules) => {
                 let Some(server) = self.servers.get_mut(&event.server_id) else {
                     return;
                 };
-                let Some(channels) = &mut Arc::make_mut(server).channels else {
+                let server = Arc::make_mut(server);
+                let Some(channels) = &mut server.channels else {
                     return;
                 };
+                self.entries -= server.rule_count;
+                if let Some(old) = server.rules.remove(&event.id) {
+                    server.rule_count -= old.len();
+                }
                 if created {
+                    if let Some(rules) = rules {
+                        server.rule_count += rules.len();
+                        server.rules.insert(event.id.clone(), rules);
+                    }
                     self.entries += usize::from(channels.insert(event.id));
                 } else {
                     self.entries -= usize::from(channels.remove(&event.id));
@@ -262,6 +325,7 @@ impl State {
                         channels.shrink_to_fit();
                     }
                 }
+                self.entries += server.rule_count;
             }
             Change::Member(id, user, roles, left) => {
                 let Some(server) = self.servers.get_mut(&id) else {
@@ -272,13 +336,16 @@ impl State {
                 };
                 let members = Arc::make_mut(members);
                 self.entries -= members.entries;
-                if let Some(old) = members.rows.remove(&user) {
+                let old = if left {
+                    members.rows.remove(&user)
+                } else {
+                    members.entries += 1 + roles.as_ref().map_or(0, Vec::len);
+                    members.rows.insert(user, roles)
+                };
+                if let Some(old) = old {
                     members.entries -= 1 + old.as_ref().map_or(0, Vec::len);
                 }
-                if !left {
-                    members.entries += 1 + roles.as_ref().map_or(0, Vec::len);
-                    members.rows.insert(user, roles);
-                } else if members.rows.capacity() > 4 * members.rows.len().max(16) {
+                if left && members.rows.capacity() > 4 * members.rows.len().max(16) {
                     members.rows.shrink_to_fit();
                 }
                 self.entries += members.entries;

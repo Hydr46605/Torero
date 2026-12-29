@@ -220,6 +220,28 @@ to set a different budget. If `status()` reports `Invalid` or `LimitExceeded`,
 the cache stays empty until a new valid `READY`. Commands can still run.
 See [cache limits and recovery](architecture/overview.md#server-cache).
 
+## Inspect permission evidence
+
+For diagnostics, compare the person who triggered the interaction with the
+bot from the same gateway session. Neither result is an authorization check.
+
+```rust
+use torero::prelude::*;
+use torero::events::{InteractionContextIds, PermissionGap};
+
+fn bot_conflicts(cache: &ServerCache, ids: &InteractionContextIds)
+    -> std::result::Result<Option<PermissionMask>, PermissionGap>
+{
+    let report = cache.interaction_roles(ids)?;
+    Ok(report.bot?.overwrites.map(|rules| rules.conflicts()))
+}
+```
+
+`None` means the overwrite list was unavailable. An empty mask means no
+observed conflict, not permission to act. `report.actor` is independent of
+`report.bot`. Positions are raw numbers. Do not infer which end outranks
+the other, a default role, or whether a member rule overrides a role rule.
+
 ## Inspect a server report
 
 Select the response type at the call site. The community client documents

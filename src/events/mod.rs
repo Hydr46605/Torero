@@ -2,6 +2,7 @@ mod activity;
 mod cache;
 mod interaction;
 mod options;
+mod permissions;
 mod ready;
 mod server_lifecycle;
 mod snapshot;
@@ -10,6 +11,7 @@ pub use activity::{ChannelEvent, MemberEvent, MessageKey, ReactionEvent, TypingE
 pub use cache::{CacheStatus, ServerCache};
 pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
 pub use options::{InteractionOptionValue, InteractionOptions};
+pub use permissions::{ChannelBits, InteractionRoles, PermissionGap, RoleEvidence};
 pub use ready::ReadyEvent;
 pub use snapshot::ServerSnapshot;
 
@@ -108,8 +110,12 @@ pub(super) fn session_event(
     cache: Option<&ServerCache>,
 ) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
-    if let Some(cache) = cache {
-        cache.update(&frame.t, frame.d);
+    if let Some(event) = cache.and_then(|c| c.update(&frame.t, frame.d)) {
+        return Ok(if accept.is_none_or(|filter| filter(&frame.t)) {
+            event
+        } else {
+            GatewayEvent::Ignored
+        });
     }
     match filtered(&frame, snapshots, accept) {
         Ok(GatewayEvent::Ready(ready)) => {

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0] - 2026-12-29
+
+### Inspect the caller and bot separately
+
+- `ServerCache::interaction_roles` and `ReadyEvent::interaction_roles`
+  report listed role bits, owner identity matches, numeric position ranges
+  and matching channel overwrites. Missing data stays explicit.
+- `ChannelBits::conflicts` identifies flags both allowed and denied.
+  Neither a flag nor a position range proves authority to moderate.
+- Count overwrites against the cache budget and reuse decoded cache events
+  for delivery rather than parsing successful changes twice.
+
+See the [permission recipe](https://github.com/Hydr46605/Torero/blob/v1.5.0/docs/recipes.md#inspect-permission-evidence).
+
 ## [1.4.0] - 2026-12-29
 
 ### Track server changes between reconnects

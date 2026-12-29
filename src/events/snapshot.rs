@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+use super::permissions::{self, Rules};
 use crate::commands::PermissionMask;
 use crate::ids::{MatadorId, ServerId};
 use crate::{Error, Result};
@@ -21,6 +22,10 @@ pub(super) struct Members {
 /// Point-in-time metadata visible to the bot, never an authorization decision.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerSnapshot {
+    pub(super) owner: Option<MatadorId>,
+    pub(super) positions: HashMap<MatadorId, i64>,
+    pub(super) rules: HashMap<MatadorId, Rules>,
+    pub(super) rule_count: usize,
     pub(super) channels: Option<HashSet<MatadorId>>,
     roles: Option<HashMap<MatadorId, Option<PermissionMask>>>,
     pub(super) members: Option<Arc<Members>>,
@@ -38,7 +43,8 @@ impl fmt::Debug for ServerSnapshot {
 
 impl ServerSnapshot {
     pub(super) fn entries(&self) -> usize {
-        1 + self.channels.as_ref().map_or(0, HashSet::len)
+        1 + self.rule_count
+            + self.channels.as_ref().map_or(0, HashSet::len)
             + self.roles.as_ref().map_or(0, HashMap::len)
             + self.members.as_ref().map_or(0, |members| members.entries)
     }
@@ -83,6 +89,7 @@ struct Directory<'a> {
 #[derive(Deserialize)]
 struct Server<'a> {
     id: ServerId,
+    owner_id: Option<MatadorId>,
     server_id: Option<ServerId>,
     #[serde(borrow)]
     channels: Option<Vec<&'a RawValue>>,
@@ -96,14 +103,17 @@ struct Identity {
 }
 
 #[derive(Deserialize)]
-struct ScopedId {
+struct Channel<'a> {
     id: MatadorId,
     server_id: Option<ServerId>,
+    #[serde(borrow)]
+    overwrites: Option<Vec<&'a RawValue>>,
 }
 
 #[derive(Deserialize)]
 struct Role {
     id: MatadorId,
+    position: Option<i64>,
     server_id: Option<ServerId>,
     permissions: Option<PermissionMask>,
 }
@@ -148,22 +158,55 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
     let server: Server<'_> = object(raw)?;
     let id = server.id;
     check_scope(&id, server.server_id.as_ref())?;
+    let mut rules = HashMap::new();
+    let mut positions = HashMap::new();
+    let channels = server
+        .channels
+        .map(|rows| channels(&id, rows, &mut rules))
+        .transpose()?;
+    let roles = server
+        .roles
+        .map(|rows| roles(&id, rows, &mut positions))
+        .transpose()?;
     let snapshot = ServerSnapshot {
-        channels: server
-            .channels
-            .map(|rows| channels(&id, rows))
-            .transpose()?,
-        roles: server.roles.map(|rows| roles(&id, rows)).transpose()?,
+        owner: server.owner_id,
+        rule_count: rules.values().map(HashMap::len).sum(),
+        rules,
+        positions,
+        channels,
+        roles,
         members: server.members.map(|rows| members(&id, rows)).transpose()?,
     };
     Ok((id, snapshot))
 }
 
-fn channels(server: &ServerId, rows: Vec<&RawValue>) -> Result<HashSet<MatadorId>> {
+pub(super) fn channel_change(raw: &RawValue) -> Result<(super::ChannelEvent, Option<Rules>)> {
+    let channel: Channel<'_> = object(raw)?;
+    let server_id = channel
+        .server_id
+        .ok_or(Error::InvalidInput("missing channel server"))?;
+    let rules = channel.overwrites.map(permissions::rules).transpose()?;
+    Ok((
+        super::ChannelEvent {
+            server_id,
+            id: channel.id,
+        },
+        rules,
+    ))
+}
+
+fn channels(
+    server: &ServerId,
+    rows: Vec<&RawValue>,
+    rules: &mut HashMap<MatadorId, Rules>,
+) -> Result<HashSet<MatadorId>> {
     let mut ids = HashSet::new();
     for raw in rows {
-        let row = object::<ScopedId>(raw)?;
+        let row = object::<Channel<'_>>(raw)?;
         check_scope(server, row.server_id.as_ref())?;
+        if let Some(items) = row.overwrites {
+            rules.insert(row.id.clone(), permissions::rules(items)?);
+        }
         if !ids.insert(row.id) {
             return Err(Error::InvalidInput("duplicate READY channel"));
         }
@@ -174,11 +217,15 @@ fn channels(server: &ServerId, rows: Vec<&RawValue>) -> Result<HashSet<MatadorId
 fn roles(
     server: &ServerId,
     rows: Vec<&RawValue>,
+    positions: &mut HashMap<MatadorId, i64>,
 ) -> Result<HashMap<MatadorId, Option<PermissionMask>>> {
     let mut roles = HashMap::new();
     for raw in rows {
         let role: Role = object(raw)?;
         check_scope(server, role.server_id.as_ref())?;
+        if let Some(position) = role.position {
+            positions.insert(role.id.clone(), position);
+        }
         if roles.insert(role.id, role.permissions).is_some() {
             return Err(Error::InvalidInput("duplicate READY role"));
         }

@@ -226,6 +226,56 @@ fn a_burst_of_replacements_does_not_accumulate_stale_assignments_or_cross_shards
 }
 
 #[test]
+fn channel_replacement_removes_old_rules_and_budget_charges_each_rule() {
+    let cache = ServerCache::with_limit(4);
+    let ids = InteractionContextIds {
+        server_id: Some(ServerId::parse("1").unwrap()),
+        channel_id: Some(MatadorId::parse("5").unwrap()),
+        ..Default::default()
+    };
+    deliver(
+        &cache,
+        "READY",
+        json!({"me":{"id":"3"},"servers":[{"id":"1","roles":[],"channels":[],"members":[{"user":{"id":"3"},"roles":[]}]}]}),
+    );
+    let rule = json!({"member":true,"target":"3","allow":"1","deny":"0"});
+    deliver(
+        &cache,
+        "CHANNEL_CREATE",
+        json!({"server_id":"1","id":"5","overwrites":[rule]}),
+    );
+    assert_eq!(
+        cache
+            .interaction_roles(&ids)
+            .unwrap()
+            .bot
+            .unwrap()
+            .overwrites
+            .unwrap()
+            .allow
+            .bits(),
+        1
+    );
+    deliver(&cache, "CHANNEL_CREATE", json!({"server_id":"1","id":"5"}));
+    assert!(
+        cache
+            .interaction_roles(&ids)
+            .unwrap()
+            .bot
+            .unwrap()
+            .overwrites
+            .is_none()
+    );
+    deliver(
+        &cache,
+        "CHANNEL_CREATE",
+        json!({"server_id":"1","id":"5","overwrites":[rule,{"member":false,"target":"3","allow":"0","deny":"1"}]}),
+    );
+    assert_eq!(cache.status(), CacheStatus::LimitExceeded);
+    assert_eq!(cache.interaction_roles(&ids), Err(PermissionGap::Directory));
+}
+
+#[test]
 fn contradictory_or_malformed_changes_never_leave_readable_stale_state() {
     let cache = ServerCache::default();
     for (kind, data) in [
