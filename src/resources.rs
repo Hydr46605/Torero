@@ -6,6 +6,26 @@ use crate::commands::PermissionMask;
 use crate::ids::MatadorId;
 use crate::{Error, Result};
 
+/// An ordered channel entry. `None` explicitly moves it to the top level.
+#[derive(Clone, Debug, Serialize)]
+pub struct ChannelPlacement {
+    pub id: MatadorId,
+    pub parent_id: Option<MatadorId>,
+}
+
+/// Only supplied fields are patched. A supplied permission mask replaces all bits.
+#[derive(Default, Serialize)]
+pub struct RolePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<PermissionMask>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hoist: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mentionable: Option<bool>,
+}
+
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]

@@ -2,10 +2,10 @@ use reqwest::Method;
 use serde_json::json;
 
 use super::{RequestSpec, Server};
-use crate::Result;
 use crate::commands::PermissionMask;
 use crate::ids::MatadorId;
-use crate::resources::{Created, checked_name};
+use crate::resources::{Created, RolePatch, checked_name};
+use crate::{Error, Result};
 
 impl Server<'_> {
     pub async fn create_role(&self, name: &str, permissions: PermissionMask) -> Result<MatadorId> {
@@ -16,10 +16,29 @@ impl Server<'_> {
     }
 
     pub async fn rename_role(&self, role: &MatadorId, name: &str) -> Result<()> {
-        let request = self
-            .role(Method::PATCH, role)
-            .json(&json!({"name":checked_name(name)?}))?;
-        self.client.execute(request).await
+        self.edit_role(
+            role,
+            &RolePatch {
+                name: Some(name.into()),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Update a role in this server. A zero permission mask explicitly removes all bits.
+    pub async fn edit_role(&self, role: &MatadorId, patch: &RolePatch) -> Result<()> {
+        if let Some(name) = &patch.name {
+            checked_name(name)?;
+        } else if patch.permissions.is_none()
+            && patch.hoist.is_none()
+            && patch.mentionable.is_none()
+        {
+            return Err(Error::InvalidInput("empty role edit"));
+        }
+        self.client
+            .execute(self.role(Method::PATCH, role).private_once().json(patch)?)
+            .await
     }
 
     pub async fn delete_role(&self, role: &MatadorId) -> Result<()> {
@@ -46,6 +65,19 @@ pub struct Member<'a> {
 }
 
 impl Member<'_> {
+    /// Set a nonempty server nickname without changing account profile fields.
+    pub async fn set_nickname(&self, nick: &str) -> Result<()> {
+        let path = format!("/servers/{}/members/{}", self.server.id, self.person);
+        let spec = RequestSpec::new(Method::PATCH, "/servers/{server}/members/{person}", path);
+        self.server
+            .client
+            .execute(
+                spec.private_once()
+                    .json(&json!({"nick":checked_name(nick)?}))?,
+            )
+            .await
+    }
+
     pub async fn grant_role(&self, role: &MatadorId) -> Result<()> {
         self.change_role(Method::PUT, role).await
     }

@@ -1,4 +1,5 @@
 mod account;
+mod admin;
 mod answers;
 mod channel;
 mod conversations;
@@ -15,6 +16,7 @@ mod servers;
 mod threads;
 mod voice;
 
+pub use admin::FilterSettings;
 pub use conversations::Channel;
 pub use direct::Conversation;
 pub use files::Download;

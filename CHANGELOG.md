@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0] - 2026-12-29
+
+### Edit server resources without resetting unrelated fields
+
+- Rename servers and channels, set server nicknames and patch role permissions,
+  display and mention settings. Omitted fields are left alone.
+- Submit ordered roles or a complete channel tree. Duplicate entries, missing
+  parents and cycles fail locally. Live reorder behavior remains unverified.
+- Read and replace server-bound native filters while preserving unrecognized
+  fields. Replacement is a full write, not a merge with concurrent edits.
+
+See the [administration recipe](https://github.com/Hydr46605/Torero/blob/v1.6.0/docs/recipes.md#edit-server-resources).
+
 ## [1.5.0] - 2026-12-29
 
 ### Inspect the caller and bot separately

@@ -242,6 +242,26 @@ observed conflict, not permission to act. `report.actor` is independent of
 `report.bot`. Positions are raw numbers. Do not infer which end outranks
 the other, a default role, or whether a member rule overrides a role rule.
 
+## Edit server resources
+
+Authorize the operator separately before issuing a write. A role patch
+that only changes `mentionable` leaves its permissions intact.
+
+```rust,no_run
+use torero::prelude::*;
+use torero::resources::RolePatch;
+
+async fn limit_mentions(client: &Client, server: &ServerId, role: &MatadorId) -> Result<()> {
+    let patch = RolePatch { mentionable: Some(false), ..Default::default() };
+    client.server(server).edit_role(role, &patch).await
+}
+```
+
+`reorder_roles` and `reorder_channels` expect the complete desired order.
+Never build it from a partial cache. For filters, read `filter_settings`,
+inspect `get`, change a known field with `replace` and submit `replace_filters`.
+This sends the whole policy. Coordinate concurrent editors and never log it.
+
 ## Inspect a server report
 
 Select the response type at the call site. The community client documents
