@@ -3,10 +3,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::permissions::Rules;
 use super::snapshot::{self, Servers};
-use super::{ChannelEvent, ReadyEvent, ServerSnapshot, server_lifecycle};
 use super::{GatewayEvent, InteractionContextIds, InteractionRoles, MemberEvent, PermissionGap};
+use super::{ReadyEvent, ServerSnapshot, server_lifecycle};
 use crate::ids::{MatadorId, ServerId};
 use crate::{Error, Result};
 
@@ -207,7 +206,7 @@ impl Drop for CacheSession<'_> {
 enum Change {
     Server(ServerId, ServerSnapshot, bool),
     Delete(ServerId),
-    Channel(ChannelEvent, bool, Option<Rules>),
+    Channel(snapshot::ChannelChange, bool),
     Member(ServerId, MatadorId, Option<Vec<MatadorId>>, bool),
 }
 
@@ -226,8 +225,8 @@ impl Change {
             Self::Server(id, _, false) => G::ServerCreated(id.clone()),
             Self::Server(id, _, true) => G::ServerUpdated(id.clone()),
             Self::Delete(id) => G::ServerDeleted(id.clone()),
-            Self::Channel(event, true, _) => G::ChannelCreated(event.clone()),
-            Self::Channel(event, false, _) => G::ChannelDeleted(event.clone()),
+            Self::Channel(change, true) => G::ChannelCreated(change.event.clone()),
+            Self::Channel(change, false) => G::ChannelDeleted(change.event.clone()),
             Self::Member(server_id, user_id, _, left) => {
                 let event = MemberEvent {
                     server_id: server_id.clone(),
@@ -252,7 +251,7 @@ impl Change {
             }
             "CHANNEL_CREATE" | "CHANNEL_DELETE" => payload()
                 .and_then(snapshot::channel_change)
-                .map(|(event, rules)| Self::Channel(event, kind == "CHANNEL_CREATE", rules)),
+                .map(|change| Self::Channel(change, kind == "CHANNEL_CREATE")),
             "MEMBER_JOIN" | "MEMBER_UPDATE" | "MEMBER_LEAVE" => {
                 payload().and_then(|raw| Self::member(raw, kind == "MEMBER_LEAVE"))
             }
@@ -320,7 +319,12 @@ impl State {
                     self.entries -= old.entries();
                 }
             }
-            Change::Channel(event, created, rules) => {
+            Change::Channel(change, created) => {
+                let snapshot::ChannelChange {
+                    event,
+                    rules,
+                    text_name,
+                } = change;
                 let Some(server) = self.servers.get_mut(&event.server_id) else {
                     return;
                 };
@@ -335,6 +339,12 @@ impl State {
                     return;
                 };
                 let channels = Arc::make_mut(channels);
+                let names = Arc::make_mut(&mut server.text_channels);
+                if let Some(name) = text_name.filter(|_| created) {
+                    names.insert(event.id.clone(), name);
+                } else {
+                    names.remove(&event.id);
+                }
                 self.entries -= server.rule_count;
                 if server.rules.contains_key(&event.id)
                     && let Some(old) = Arc::make_mut(&mut server.rules).remove(&event.id)

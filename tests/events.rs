@@ -166,6 +166,25 @@ fn parses_interaction_events() {
 }
 
 #[test]
+#[cfg(feature = "interaction-permissions")]
+fn only_decimal_top_level_interaction_permissions_are_exposed() {
+    for (mask, expected) in [
+        (json!("1"), Some(1)),
+        (json!(1), None),
+        (json!("bad"), None),
+        (json!(null), None),
+    ] {
+        let frame = json!({"t":"INTERACTION","d":{"id":"1","token":"fixture","permissions":mask,
+            "options":{"permissions":"1"}}});
+        let GatewayEvent::Interaction(event) = parse_gateway_event(&frame.to_string()).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(event.context.permissions.map(|bits| bits.bits()), expected);
+    }
+}
+
+#[test]
 fn gateway_command_dispatches_as_chat_even_with_activity_filtered() {
     let frame = r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"command","name":"help","target":null,"typing":null}}"#;
     let GatewayEvent::Interaction(event) = parse_with_activity_filter(frame, |_| false).unwrap()

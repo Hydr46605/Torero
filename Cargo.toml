@@ -19,6 +19,7 @@ all-features = true
 
 [features]
 default = ["runtime"]
+interaction-permissions = []
 runtime = ["tokio/rt", "tokio/macros"]
 voice = ["dep:str0m", "dep:ogg", "tokio/rt", "tokio/macros"]
 

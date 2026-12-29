@@ -24,6 +24,31 @@ fn seed(cache: &ServerCache) {
 }
 
 #[test]
+fn named_channels_follow_the_current_server_and_exclude_voice() {
+    let cache = ServerCache::default();
+    let id = ServerId::parse("1").unwrap();
+    let channel = MatadorId::parse("9").unwrap();
+    deliver(
+        &cache,
+        "READY",
+        json!({"servers":[{"id":"1","owner_id":"5","channels":[
+        {"id":"9","kind":"text","name":"lobby"},{"id":"8","kind":"voice","name":"stage"}]}]}),
+    );
+    let first = cache.server(&id).unwrap();
+    assert_eq!(first.owner_id().unwrap().as_str(), "5");
+    assert_eq!(first.text_channels().len(), 1);
+    assert_eq!(first.text_channels()[&channel], "lobby");
+    deliver(&cache, "CHANNEL_DELETE", json!({"server_id":"1","id":"9"}));
+    assert!(cache.server(&id).unwrap().text_channels().is_empty());
+    deliver(
+        &cache,
+        "CHANNEL_CREATE",
+        json!({"server_id":"1","id":"9","kind":"announcement","name":"news"}),
+    );
+    assert_eq!(cache.server(&id).unwrap().text_channels()[&channel], "news");
+}
+
+#[test]
 fn retained_snapshots_share_unchanged_maps_and_duplicate_members() {
     let cache = ServerCache::with_limit(6);
     seed(&cache);

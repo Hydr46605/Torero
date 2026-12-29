@@ -2,6 +2,11 @@
 
 ## [1.9.2] - 2026-12-29
 
+- Expose visible text channel names and owner IDs in server snapshots.
+  The opt-in `interaction-permissions` feature also exposes the current
+  event's decimal permission mask in `InteractionContextIds`. With this
+  feature use `..Default::default()` in context ID literals.
+
 - Route incoming slash interactions marked `kind: "command"` to chat handlers.
   Continue accepting `"chat"` and leave command registration unchanged.
 

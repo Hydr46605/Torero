@@ -28,6 +28,7 @@ pub struct ServerSnapshot {
     pub(super) rules: Arc<HashMap<MatadorId, Arc<Rules>>>,
     pub(super) rule_count: usize,
     pub(super) channels: Option<Arc<HashSet<MatadorId>>>,
+    pub(super) text_channels: Arc<HashMap<MatadorId, String>>,
     roles: Option<Arc<RoleMap>>,
     pub(super) members: Option<Arc<Members>>,
 }
@@ -43,6 +44,16 @@ impl fmt::Debug for ServerSnapshot {
 }
 
 impl ServerSnapshot {
+    /// Reported owner ID, not proof of authority for a later interaction.
+    pub fn owner_id(&self) -> Option<&MatadorId> {
+        self.owner.as_ref()
+    }
+
+    /// Named text and announcement channels visible in this snapshot.
+    pub fn text_channels(&self) -> &HashMap<MatadorId, String> {
+        &self.text_channels
+    }
+
     pub(super) fn entries(&self) -> usize {
         1 + self.rule_count
             + self.channel_ids().map_or(0, HashSet::len)
@@ -107,8 +118,21 @@ struct Identity {
 struct Channel<'a> {
     id: MatadorId,
     server_id: Option<ServerId>,
+    name: Option<&'a RawValue>,
+    kind: Option<&'a RawValue>,
     #[serde(borrow)]
     overwrites: Option<Vec<&'a RawValue>>,
+}
+
+impl Channel<'_> {
+    fn text_name(&self) -> Option<String> {
+        if !matches!(self.kind?.get(), "\"text\"" | "\"announcement\"") {
+            return None;
+        }
+        let name: String = serde_json::from_str(self.name?.get()).ok()?;
+        (!name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control))
+            .then_some(name)
+    }
 }
 
 #[derive(Deserialize)]
@@ -160,10 +184,11 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
     let id = server.id;
     check_scope(&id, server.server_id.as_ref())?;
     let mut rules = HashMap::new();
+    let mut text_channels = HashMap::new();
     let mut positions = HashMap::new();
     let channels = server
         .channels
-        .map(|rows| channels(&id, rows, &mut rules))
+        .map(|rows| channels(&id, rows, &mut rules, &mut text_channels))
         .transpose()?;
     let roles = server
         .roles
@@ -175,36 +200,49 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         rules: Arc::new(rules),
         positions: Arc::new(positions),
         channels: channels.map(Arc::new),
+        text_channels: Arc::new(text_channels),
         roles: roles.map(Arc::new),
         members: server.members.map(|rows| members(&id, rows)).transpose()?,
     };
     Ok((id, snapshot))
 }
 
-pub(super) fn channel_change(raw: &RawValue) -> Result<(super::ChannelEvent, Option<Rules>)> {
+pub(super) struct ChannelChange {
+    pub event: super::ChannelEvent,
+    pub rules: Option<Rules>,
+    pub text_name: Option<String>,
+}
+
+pub(super) fn channel_change(raw: &RawValue) -> Result<ChannelChange> {
     let channel: Channel<'_> = object(raw)?;
+    let text_name = channel.text_name();
     let server_id = channel
         .server_id
         .ok_or(Error::InvalidInput("missing channel server"))?;
     let rules = channel.overwrites.map(permissions::rules).transpose()?;
-    Ok((
-        super::ChannelEvent {
+    Ok(ChannelChange {
+        event: super::ChannelEvent {
             server_id,
             id: channel.id,
         },
         rules,
-    ))
+        text_name,
+    })
 }
 
 fn channels(
     server: &ServerId,
     rows: Vec<&RawValue>,
     rules: &mut HashMap<MatadorId, Arc<Rules>>,
+    names: &mut HashMap<MatadorId, String>,
 ) -> Result<HashSet<MatadorId>> {
     let mut ids = HashSet::new();
     for raw in rows {
         let row = object::<Channel<'_>>(raw)?;
         check_scope(server, row.server_id.as_ref())?;
+        if let Some(name) = row.text_name() {
+            names.insert(row.id.clone(), name);
+        }
         if let Some(items) = row.overwrites {
             rules.insert(row.id.clone(), Arc::new(permissions::rules(items)?));
         }

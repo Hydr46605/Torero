@@ -36,6 +36,9 @@ impl fmt::Debug for InteractionEvent {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InteractionContextIds {
+    /// Literal top-level mask sent on this event. Never synthesized from roles.
+    #[cfg(feature = "interaction-permissions")]
+    pub permissions: Option<crate::commands::PermissionMask>,
     pub channel_id: Option<MatadorId>,
     pub server_id: Option<ServerId>,
     pub person_id: Option<MatadorId>,
@@ -59,6 +62,9 @@ pub enum InteractionKind {
 
 #[derive(Deserialize)]
 struct InteractionWire {
+    #[cfg(feature = "interaction-permissions")]
+    #[serde(default, deserialize_with = "interaction_permissions")]
+    permissions: Option<crate::commands::PermissionMask>,
     id: MatadorId,
     token: InteractionToken,
     #[serde(default)]
@@ -79,6 +85,14 @@ struct InteractionWire {
     user: Option<Identity>,
     message_id: Option<Identity>,
     message: Option<Identity>,
+}
+
+#[cfg(feature = "interaction-permissions")]
+fn interaction_permissions<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<crate::commands::PermissionMask>, D::Error> {
+    let raw = Box::<serde_json::value::RawValue>::deserialize(decoder)?;
+    Ok(serde_json::from_str(raw.get()).ok())
 }
 
 fn selections<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<String>, D::Error> {
@@ -118,6 +132,8 @@ impl From<InteractionWire> for InteractionEvent {
             options: wire.options,
             values: wire.values,
             context: InteractionContextIds {
+                #[cfg(feature = "interaction-permissions")]
+                permissions: wire.permissions,
                 channel_id: consistent_id([wire.channel_id, wire.channel]),
                 server_id: consistent_id([wire.server_id, wire.server])
                     .map(ServerId::from_matador_id),
