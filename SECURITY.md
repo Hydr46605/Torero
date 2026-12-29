@@ -31,6 +31,12 @@ has escaped, rotate it in the Matador developer portal before investigating.
   delivery failure but does not roll back accepted jobs or restore lost events.
 - Use one `ServerCache` per shard and treat cached roles as observations.
   Old snapshots can outlive a disconnect. Never use them to authorize actions.
+- `interaction_roles` compares observations. It does not apply administrator
+  bypass, default roles, channel inheritance or an assumed ranking direction.
+- `HookReceipt::expose_path` returns a credential. Do not use the path as an
+  origin for a bot request. Key rotation can succeed even if its response is lost.
+- Keep raw filter settings and Home activity private. Prefer `RuntimeMetrics`
+  and `ServerCache::usage` for diagnostics that need no user identifiers.
 - Use trusted media inputs. A WebRTC offer advertises an interface address and
   contains temporary credentials. Treat SDP, invite codes and webhook URLs as
   secrets. Use a trusted origin for both HTTP and media signaling.

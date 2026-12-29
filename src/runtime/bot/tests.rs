@@ -11,6 +11,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::events::MAX_INTERACTION_BYTES;
 use crate::prelude::*;
+use crate::runtime::RuntimeMetrics;
 
 type Socket = WebSocketStream<TcpStream>;
 
@@ -25,6 +26,7 @@ async fn fixture(router: Router) -> (Bot, MockServer, TcpListener) {
         gateway: Gateway::with_origin(ws_origin.parse().unwrap(), token()).unwrap(),
         router,
         events: None,
+        limits: Default::default(),
     };
     (bot, http, listener)
 }
@@ -127,11 +129,25 @@ async fn oversized_interaction_does_not_run_or_interrupt_the_next_command() {
 }
 
 #[tokio::test]
+async fn invalid_limits_do_not_start_workers_or_a_gateway() {
+    for (workers, queue) in [(0, 1), (1, 0), (65, 1), (1, 1025)] {
+        let (bot, _, _) = fixture(Router::new()).await;
+        assert!(matches!(
+            bot.with_worker_limits(workers, queue),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
+
+#[tokio::test]
 async fn required_observer_stops_on_full_or_closed_instead_of_reconnecting() {
     for closed in [false, true] {
         let (bot, http, listener) = fixture(Router::new()).await;
         let cache = ServerCache::default();
-        let bot = bot.with_server_cache(cache.clone());
+        let metrics = RuntimeMetrics::default();
+        let bot = bot
+            .with_server_cache(cache.clone())
+            .with_metrics(metrics.clone());
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         if closed {
             rx.close();
@@ -156,6 +172,8 @@ async fn required_observer_stops_on_full_or_closed_instead_of_reconnecting() {
         .await
         .unwrap();
         assert_eq!(cache.status(), CacheStatus::Disconnected);
+        assert_eq!(metrics.snapshot().observer_full, u64::from(!closed));
+        assert_eq!(metrics.snapshot().observer_closed, u64::from(closed));
         if closed {
             assert!(matches!(result, Err(Error::EventReceiverClosed)));
         } else {
@@ -217,12 +235,18 @@ async fn stalled_observer_cannot_block_a_command_or_receive_its_token() {
         })
         .unwrap();
     let (bot, http, listener) = fixture(router).await;
+    let metrics = RuntimeMetrics::default();
+    let bot = bot
+        .with_metrics(metrics.clone())
+        .with_worker_limits(1, 1)
+        .unwrap();
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     let scenario = async {
         let mut socket = connected(&listener).await;
         ready(&mut socket).await;
         let frame = r#"{"t":"VOICE_MOVE","d":{"channel_id":"2"}}"#;
         socket.send(Message::text(frame)).await.unwrap();
+        command(&mut socket, "2", "unbound").await;
         let pong = expected_reply(&http, "1", json!({"content":"Pong"})).await;
         command(&mut socket, "1", "ping").await;
         pong.wait_until_satisfied().await;
@@ -237,6 +261,16 @@ async fn stalled_observer_cannot_block_a_command_or_receive_its_token() {
     .await
     .unwrap()
     .unwrap();
+    let stats = metrics.snapshot();
+    assert_eq!(
+        (
+            stats.accepted,
+            stats.unmatched,
+            stats.answered,
+            stats.observer_full
+        ),
+        (2, 1, 1, 1)
+    );
 }
 
 #[tokio::test]

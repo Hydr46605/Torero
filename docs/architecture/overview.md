@@ -23,16 +23,21 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Manage channel permissions | `Target`, `Overwrite`, `Channel::set_overwrite` |
 | Start from a post or a new message, join, rename or leave | `Channel::start_thread`, `Client::thread` |
 | Manage roles, moderate membership or schedule events | `Server`, `Member`, `ScheduledEvent` |
+| Update role flags, order and native filters | `Server::edit_role`, `reorder_roles`, `reorder_channels`, `filter_settings`, `replace_filters` |
 | Read an audit log, installed apps, bans, reports or filters | `Server::{audit_log, apps, bans, reports, filters}` with a caller-selected JSON projection |
 | Close a report or inspect available commands | `Server::close_report`, `Channel::commands` |
 | Inspect role membership at connection time | `Gateway::with_server_snapshots`, `ReadyEvent::server` |
 | Read the latest observed server state | `Bot::with_server_cache` or `Gateway::with_server_cache`, then `ServerCache::server` |
+| Compare the caller with the connected bot | `ServerCache::interaction_roles`, `ReadyEvent::interaction_roles` |
+| Monitor load without retaining event contents | `Bot::with_metrics`, `RuntimeMetrics::snapshot`, `ServerCache::usage` |
 | Read and edit the bot account | `Client::profile`, `update_profile`, `upload_avatar` |
 | Search, forward, follow announcements or vote | `Channel::search`, `forward`, `follow_into`, `vote`, `Poll` |
 | Open or leave a group conversation | `Client::open_dm`, `Client::dm` |
 | Manage invites, read hook metadata or add emoji | `Server::invites`, `create_invite`, `hooks`, `add_emoji`, `Client::revoke_invite` |
-| Join, leave, ring, decline or disconnect a participant | `Client::voice` |
-| Play a local Ogg Opus clip | [Voice feature](../voice.md) |
+| Manage webhook destinations | `Server::create_hook`, `Client::rename_hook`, `rotate_hook_key`, `delete_hook` |
+| Read posts, feeds, activity and discovery | `Client::home`, `Server::listing` |
+| Join, leave, ring, update voice flags, move or disconnect a participant | `Client::voice` |
+| Play Ogg Opus clips on a shared timeline | [Voice feature](../voice.md) |
 
 ## Gateway events
 
@@ -63,8 +68,9 @@ the process. Cache updates happen before observer filtering.
 ## Server cache
 
 `ServerCache` is optional, in memory and scoped to one active listener.
-It stores server and channel IDs, role masks, member IDs and their listed
-roles. It does not store names, messages, tokens or DM contents.
+It stores server, owner, bot and channel IDs, channel overwrites, role masks
+and positions, member IDs and listed roles. It does not store names,
+messages, tokens or DM contents.
 
 | Input | Effect |
 | --- | --- |
@@ -72,7 +78,7 @@ roles. It does not store names, messages, tokens or DM contents.
 | `SERVER_CREATE` / `SERVER_DELETE` | Replace one server or remove it. Later member and channel events cannot recreate it. |
 | `SERVER_UPDATE` | Replace role and channel lists. An omitted or empty member list preserves the prior members. A nonempty list replaces them. |
 | Member join, update or leave | Replace or remove one visible member. A missing role list clears the previous assignment to unknown. |
-| Channel create or delete | Add or remove a visible channel ID. |
+| Channel create or delete | Replace or remove a visible channel ID and its associated overwrites. |
 | Disconnect, cancellation or terminal listener error | Clear the directory. Already returned snapshots remain independent. |
 
 Individual changes cannot turn a hidden list into a complete list. The
@@ -128,6 +134,7 @@ application responsibilities.
 | Initial interaction answer | One attempt, at most four seconds and subject to the runtime deadline |
 | Gateway | 2 MiB per WebSocket frame, 8 MiB per assembled message |
 | Interaction | 256 KiB for the JSON `d` object, 1,024 options including nulls and 1,024 menu selections. The live gateway skips oversized interactions without closing the connection. |
+| Managed workers | 1 to 64 workers and 1 to 1,024 queued interactions per shard. Defaults: 8 and 64. |
 | Channel sends | Ten messages per eight seconds per channel, shared by clones of the same client |
 
 These are SDK limits. Matador can impose stricter limits. `Retry-After` accepts
@@ -142,7 +149,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.8`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.9`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 

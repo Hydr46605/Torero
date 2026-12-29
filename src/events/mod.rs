@@ -8,7 +8,7 @@ mod server_lifecycle;
 mod snapshot;
 
 pub use activity::{ChannelEvent, MemberEvent, MessageKey, ReactionEvent, TypingEvent, VoiceEvent};
-pub use cache::{CacheStatus, ServerCache};
+pub use cache::{CacheStatus, CacheUsage, ServerCache};
 pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
 pub use options::{InteractionOptionValue, InteractionOptions};
 pub use permissions::{ChannelBits, InteractionRoles, PermissionGap, RoleEvidence};

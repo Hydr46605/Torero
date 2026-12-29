@@ -51,23 +51,42 @@ impl Default for ServerCache {
     }
 }
 
+/// A consistent sample of retained state, without IDs or references to snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CacheUsage {
+    pub status: CacheStatus,
+    pub servers: usize,
+    /// Entries, not bytes. Caller-held snapshots are outside this count.
+    pub entries: usize,
+    pub limit: usize,
+}
+
 impl std::fmt::Debug for ServerCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (status, servers, entries) = {
-            let state = self.lock();
-            (state.status, state.servers.len(), state.entries)
-        };
+        let usage = self.usage();
         f.debug_struct("ServerCache")
-            .field("status", &status)
-            .field("servers", &servers)
-            .field("entries", &entries)
+            .field("status", &usage.status)
+            .field("servers", &usage.servers)
+            .field("entries", &usage.entries)
             .field("limit", &self.limit)
             .finish()
     }
 }
 
 impl ServerCache {
-    /// Count each server, channel, role, member and member-role assignment once.
+    /// Check the directory budget without cloning any server or enumerating members.
+    pub fn usage(&self) -> CacheUsage {
+        let state = self.lock();
+        CacheUsage {
+            status: state.status,
+            servers: state.servers.len(),
+            entries: state.entries,
+            limit: self.limit,
+        }
+    }
+
+    /// Count each server, channel, overwrite, role, member and role assignment once.
     /// The cap applies to retained entries, not temporary frames or caller-held snapshots.
     pub fn with_limit(limit: usize) -> Self {
         Self {
@@ -305,18 +324,27 @@ impl State {
                 let Some(server) = self.servers.get_mut(&event.server_id) else {
                     return;
                 };
+                if !server
+                    .channel_ids()
+                    .is_some_and(|ids| created || ids.contains(&event.id))
+                {
+                    return;
+                }
                 let server = Arc::make_mut(server);
                 let Some(channels) = &mut server.channels else {
                     return;
                 };
+                let channels = Arc::make_mut(channels);
                 self.entries -= server.rule_count;
-                if let Some(old) = server.rules.remove(&event.id) {
+                if server.rules.contains_key(&event.id)
+                    && let Some(old) = Arc::make_mut(&mut server.rules).remove(&event.id)
+                {
                     server.rule_count -= old.len();
                 }
                 if created {
                     if let Some(rules) = rules {
                         server.rule_count += rules.len();
-                        server.rules.insert(event.id.clone(), rules);
+                        Arc::make_mut(&mut server.rules).insert(event.id.clone(), Arc::new(rules));
                     }
                     self.entries += usize::from(channels.insert(event.id));
                 } else {
@@ -331,6 +359,15 @@ impl State {
                 let Some(server) = self.servers.get_mut(&id) else {
                     return;
                 };
+                // Avoid copying a retained directory for presence-only or repeated updates.
+                let Some(existing) = &server.members else {
+                    return;
+                };
+                if (Arc::strong_count(server) > 1 || Arc::strong_count(existing) > 1)
+                    && existing.rows.get(&user) == (!left).then_some(&roles)
+                {
+                    return;
+                }
                 let Some(members) = &mut Arc::make_mut(server).members else {
                     return;
                 };

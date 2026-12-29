@@ -150,6 +150,39 @@ The filter takes a wire event name and runs before decoding the observer's event
 `READY` and `INTERACTION` bypass the filter. Only `READY` also reaches the
 observer. This saves local work, not network traffic.
 
+## Measure runtime load
+
+One bot can keep a small queue while a separate task reads counters from
+a clone. For a short run, inspect totals after shutdown:
+
+```rust,no_run
+use torero::prelude::*;
+use torero::runtime::RuntimeMetrics;
+
+async fn run(bot: Bot, stop: impl std::future::Future<Output = ()>) -> Result<()> {
+    let metrics = RuntimeMetrics::default();
+    let result = bot.with_worker_limits(4, 16)?
+        .with_metrics(metrics.clone())
+        .run_until(stop).await;
+    let totals = metrics.snapshot();
+    println!("{} rejected, {} expired, {} failed answers",
+        totals.rejected, totals.expired, totals.answer_errors);
+    result
+}
+```
+
+Read `cache.usage()` while connected: disconnect clears retained entries.
+Use one metrics handle per shard for separate totals. Counters survive a
+reconnect. They are independent and need not add up during processing or
+after forced shutdown. An HTTP failure does not mean an answer was never
+received. Never retry an initial answer based on these numbers.
+
+`observer_full` means the observer could not keep up. `rejected` counts
+interactions refused by the worker queue, while `expired` counts jobs that
+were already accepted. If deadlines expire, shorten handlers before
+increasing the queue. Filtered activity and malformed frames do not reach
+the workers and are not counted as rejected jobs.
+
 ## Inspect a server snapshot
 
 Call `gateway.with_server_snapshots()` before `listen`, or use

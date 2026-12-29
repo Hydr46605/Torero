@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.9.0] - 2026-12-29
+
+### Measure overload and set worker limits
+
+- Configure `Bot::with_worker_limits` per shard. Defaults remain eight
+  workers and 64 pending jobs. Extra queue capacity never extends a deadline.
+- Attach `RuntimeMetrics` to count accepted and rejected jobs, missing
+  routes, timeouts, handler failures, panics, answer results and observer
+  backpressure. Counters retain no names, IDs or payloads.
+- Read `ServerCache::usage` without copying the directory. Retained snapshots
+  share unaffected collections and repeated member data no longer forces a copy.
+
+See [runtime diagnostics](https://github.com/Hydr46605/Torero/blob/v1.9.0/docs/recipes.md#measure-runtime-load)
+and the [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.9.0/docs/architecture/overview.md#known-gaps).
+
 ## [1.8.0] - 2026-12-29
 
 ### Control calls and play a sequence with one connection

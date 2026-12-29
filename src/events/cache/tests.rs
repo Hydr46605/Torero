@@ -24,6 +24,46 @@ fn seed(cache: &ServerCache) {
 }
 
 #[test]
+fn retained_snapshots_share_unchanged_maps_and_duplicate_members() {
+    let cache = ServerCache::with_limit(6);
+    seed(&cache);
+    let id = ServerId::parse("1").unwrap();
+    let first = cache.server(&id).unwrap();
+    assert_eq!(cache.usage().entries, 3);
+    let member = json!({"server_id":"1","member":{"user":{"id":"2"},"roles":["7"]}});
+    deliver(&cache, "MEMBER_JOIN", member.clone());
+    let second = cache.server(&id).unwrap();
+    assert!(std::ptr::eq(
+        first.roles().unwrap(),
+        second.roles().unwrap()
+    ));
+    assert!(std::ptr::eq(
+        first.channel_ids().unwrap(),
+        second.channel_ids().unwrap()
+    ));
+    assert!(first.members().unwrap().is_empty());
+    deliver(&cache, "MEMBER_UPDATE", member);
+    assert!(Arc::ptr_eq(&second, &cache.server(&id).unwrap()));
+    assert_eq!(
+        cache.usage(),
+        CacheUsage {
+            servers: 2,
+            entries: 5,
+            limit: 6,
+            status: CacheStatus::Ready
+        }
+    );
+    deliver(&cache, "CHANNEL_CREATE", json!({"server_id":"1","id":"8"}));
+    let third = cache.server(&id).unwrap();
+    assert!(std::ptr::eq(
+        second.members().unwrap(),
+        third.members().unwrap()
+    ));
+    assert!(second.channel_ids().unwrap().is_empty());
+    assert_eq!(cache.usage().entries, 6);
+}
+
+#[test]
 fn membership_is_scoped_and_missing_roles_forget_the_previous_assignment() {
     let cache = ServerCache::default();
     let one = ServerId::parse("1").unwrap();

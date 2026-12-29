@@ -27,7 +27,11 @@ async fn burst_exceeding_queue_capacity_delivers_each_answer_once() {
             Ok(Reply::private_message(ctx.interaction_id().as_str()))
         })
         .unwrap();
-    let workers = InteractionWorkers::new(test_client(&http), Arc::new(router));
+    let workers = InteractionWorkers::with_limits(
+        test_client(&http),
+        Arc::new(router),
+        WorkerLimits::default(),
+    );
     for id in 1..=COUNT {
         let mut event = interaction("ping");
         event.id = MatadorId::parse(&id.to_string()).unwrap();
@@ -247,9 +251,11 @@ fn interaction_budget_reserves_answer_time_inside_the_total_deadline() {
 #[tokio::test(start_paused = true)]
 async fn queue_wait_expires_without_inserting_stale_work() {
     let (sender, mut receiver) = mpsc::channel(1);
+    let metrics = RuntimeMetrics::default();
     let workers = InteractionWorkers {
         sender,
         tasks: JoinSet::new(),
+        metrics: Some(metrics.clone()),
     };
     workers.submit(interaction("first")).await.unwrap();
     let result = workers.submit(interaction("second")).await;
@@ -264,7 +270,50 @@ async fn queue_wait_expires_without_inserting_stale_work() {
         workers.submit(interaction("third")).await,
         Err(SubmissionError::Closed)
     );
+    assert_eq!(
+        (metrics.snapshot().accepted, metrics.snapshot().rejected),
+        (1, 2)
+    );
     workers.shutdown().await;
+}
+
+#[tokio::test]
+async fn handler_and_transport_failures_are_independent() {
+    let http = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(403))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let mut router = Router::new();
+    router
+        .chat("failed", "Check", |_| async {
+            Err(crate::Error::InvalidInput("private-marker"))
+        })
+        .unwrap();
+    router
+        .chat("panic", "Check", |_| async { panic!("isolated") })
+        .unwrap();
+    let metrics = RuntimeMetrics::default();
+    let limits = WorkerLimits {
+        metrics: Some(metrics.clone()),
+        ..WorkerLimits::new(1, 2)
+    };
+    let workers = InteractionWorkers::with_limits(test_client(&http), Arc::new(router), limits);
+    workers.submit(interaction("panic")).await.unwrap();
+    workers.submit(interaction("failed")).await.unwrap();
+    workers.shutdown().await;
+    let stats = metrics.snapshot();
+    assert_eq!(
+        (
+            stats.panics,
+            stats.handler_errors,
+            stats.answer_errors,
+            stats.answered
+        ),
+        (1, 1, 1, 0)
+    );
+    assert!(!format!("{stats:?}").contains("private-marker"));
 }
 
 // 4 parameters/23 lines: the gate and three independent counters make concurrent execution externally observable.

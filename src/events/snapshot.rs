@@ -12,6 +12,7 @@ use crate::{Error, Result};
 
 pub(super) type Servers = HashMap<ServerId, Arc<ServerSnapshot>>;
 type MemberMap = HashMap<MatadorId, Option<Vec<MatadorId>>>;
+type RoleMap = HashMap<MatadorId, Option<PermissionMask>>;
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Members {
@@ -23,19 +24,19 @@ pub(super) struct Members {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerSnapshot {
     pub(super) owner: Option<MatadorId>,
-    pub(super) positions: HashMap<MatadorId, i64>,
-    pub(super) rules: HashMap<MatadorId, Rules>,
+    pub(super) positions: Arc<HashMap<MatadorId, i64>>,
+    pub(super) rules: Arc<HashMap<MatadorId, Arc<Rules>>>,
     pub(super) rule_count: usize,
-    pub(super) channels: Option<HashSet<MatadorId>>,
-    roles: Option<HashMap<MatadorId, Option<PermissionMask>>>,
+    pub(super) channels: Option<Arc<HashSet<MatadorId>>>,
+    roles: Option<Arc<RoleMap>>,
     pub(super) members: Option<Arc<Members>>,
 }
 
 impl fmt::Debug for ServerSnapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ServerSnapshot")
-            .field("channels", &self.channels.as_ref().map(HashSet::len))
-            .field("roles", &self.roles.as_ref().map(HashMap::len))
+            .field("channels", &self.channel_ids().map(HashSet::len))
+            .field("roles", &self.roles().map(HashMap::len))
             .field("members", &self.members().map(HashMap::len))
             .finish()
     }
@@ -44,19 +45,19 @@ impl fmt::Debug for ServerSnapshot {
 impl ServerSnapshot {
     pub(super) fn entries(&self) -> usize {
         1 + self.rule_count
-            + self.channels.as_ref().map_or(0, HashSet::len)
-            + self.roles.as_ref().map_or(0, HashMap::len)
+            + self.channel_ids().map_or(0, HashSet::len)
+            + self.roles().map_or(0, HashMap::len)
             + self.members.as_ref().map_or(0, |members| members.entries)
     }
 
     /// Channel IDs listed by Matador, or `None` if the list was unavailable.
     pub fn channel_ids(&self) -> Option<&HashSet<MatadorId>> {
-        self.channels.as_ref()
+        self.channels.as_deref()
     }
 
     /// A listed role may lack a permission mask.
     pub fn roles(&self) -> Option<&HashMap<MatadorId, Option<PermissionMask>>> {
-        self.roles.as_ref()
+        self.roles.as_deref()
     }
 
     /// Only visible members. `None` is not an empty list.
@@ -170,11 +171,11 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         .transpose()?;
     let snapshot = ServerSnapshot {
         owner: server.owner_id,
-        rule_count: rules.values().map(HashMap::len).sum(),
-        rules,
-        positions,
-        channels,
-        roles,
+        rule_count: rules.values().map(|rules| rules.len()).sum(),
+        rules: Arc::new(rules),
+        positions: Arc::new(positions),
+        channels: channels.map(Arc::new),
+        roles: roles.map(Arc::new),
         members: server.members.map(|rows| members(&id, rows)).transpose()?,
     };
     Ok((id, snapshot))
@@ -198,14 +199,14 @@ pub(super) fn channel_change(raw: &RawValue) -> Result<(super::ChannelEvent, Opt
 fn channels(
     server: &ServerId,
     rows: Vec<&RawValue>,
-    rules: &mut HashMap<MatadorId, Rules>,
+    rules: &mut HashMap<MatadorId, Arc<Rules>>,
 ) -> Result<HashSet<MatadorId>> {
     let mut ids = HashSet::new();
     for raw in rows {
         let row = object::<Channel<'_>>(raw)?;
         check_scope(server, row.server_id.as_ref())?;
         if let Some(items) = row.overwrites {
-            rules.insert(row.id.clone(), permissions::rules(items)?);
+            rules.insert(row.id.clone(), Arc::new(permissions::rules(items)?));
         }
         if !ids.insert(row.id) {
             return Err(Error::InvalidInput("duplicate READY channel"));

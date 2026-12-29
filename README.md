@@ -28,7 +28,7 @@ portal, never a personal session.
 In a Rust binary project, run:
 
 ```sh
-cargo add torero@1.8
+cargo add torero@1.9
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -82,7 +82,10 @@ If a create request times out, check the server before running it again.
 | Post a poll or start a thread | [Channel recipes][polls] |
 | Run events, assign roles or manage DMs | [Resource scopes][coverage] |
 | Observe messages alongside commands | [Subscribe to events][events] |
+| Check dropped observations and interaction deadlines | [Measure runtime load][metrics] |
 | Inspect visible member roles and permission bits | [Read a server snapshot][snapshots] |
+| Compare caller and bot roles | [Inspect permission evidence][evidence] |
+| Patch a role or replace native filters | [Edit server resources][admin] |
 | Track visible channels and members between reconnects | [Use a per-shard cache][cache] |
 | Manage a webhook or read Home | [Integration recipes][hooks] |
 | Switch the bot's picture | [Avatar example][avatar] |
@@ -97,7 +100,7 @@ If a create request times out, check the server before running it again.
 - `Bot` skips activity payloads unless an observer or `ServerCache` needs them. Choose `with_events`
   for optional notifications or `with_required_events` to stop on a full or closed
   queue. Neither mode replays missed events.
-- `Router::route` dispatches locally without sending anything. `Bot` uses
+- `Router::route` dispatches locally without sending anything. `Bot` defaults to
   eight workers and a queue of 64. The 4.5-second budget includes queue time
   and reserves a second for HTTP. Avoid blocking or long-running handlers.
 - For longer jobs, use the low-level client to send `Reply::working()` first,
@@ -132,6 +135,9 @@ The [artwork has separate terms](https://github.com/Hydr46605/Torero/blob/main/a
 [delivery]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#check-delivery
 [snapshots]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#inspect-a-server-snapshot
 [cache]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#track-visible-members
+[metrics]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#measure-runtime-load
+[evidence]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#inspect-permission-evidence
+[admin]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#edit-server-resources
 [hooks]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#manage-a-webhook
 [avatar]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#change-the-bot-avatar
 [security]: https://github.com/Hydr46605/Torero/blob/main/SECURITY.md

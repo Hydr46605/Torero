@@ -14,10 +14,13 @@
 //!
 //! - [Commands](commands), [components] and [interactions] describe the wire payloads.
 //! - [`Client::server`], [`Client::channel`] and [`Client::thread`] scope requests by ID.
+//! - [`Client::home`] reads a feed page or a post without marking activity seen.
+//! - [`ServerCache::interaction_roles`] compares observed caller and bot roles.
+//!   It never grants permission to act. [`ServerCache::usage`] reports retained entries.
 //! - [`events::parse_gateway_event`] decodes a frame without I/O. Use [`Gateway::listen`]
 //!   to receive events in order after `READY`.
 //! - [`Client::voice`] handles call signaling. Enable the `voice` feature for
-//!   direct UDP playback of local Ogg Opus clips.
+//!   direct UDP playback of local Ogg Opus clips and playlists.
 //!
 //! Use a bot credential from the developer portal. Never log raw frames, request
 //! URLs or SDP. Missing permissions and absent message content are not retriable.
@@ -33,7 +36,7 @@
 //!
 //! | Feature | Default | Adds |
 //! | --- | --- | --- |
-//! | `runtime` | yes | `Bot`, `Router`, `Context` and bounded workers |
+//! | `runtime` | yes | `Bot`, `Router`, `Context`, bounded workers and optional `RuntimeMetrics` |
 //! | `voice` | no | `OpusClip` and send-only WebRTC playback |
 //!
 //! Both transports, including call signaling, work without either feature.

@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use super::Router;
-use super::workers::InteractionWorkers;
+use super::metrics::count;
+use super::workers::{InteractionWorkers, WorkerLimits};
+use super::{Router, RuntimeMetrics};
 use crate::commands::CommandKind;
 use crate::events::{GatewayEvent, ServerCache};
 use crate::{Client, Error, Gateway, GatewayShard, Result, Scope};
@@ -19,6 +20,7 @@ pub struct Bot {
     gateway: Gateway,
     router: Router,
     events: Option<Observer>,
+    limits: WorkerLimits,
 }
 
 struct Observer {
@@ -33,6 +35,7 @@ impl Bot {
             client,
             router,
             events: None,
+            limits: WorkerLimits::default(),
         }
     }
 
@@ -42,6 +45,20 @@ impl Bot {
             Client::new(crate::BotToken::from_env()?)?,
             router,
         ))
+    }
+
+    /// Collect counters only. No IDs, payloads or handler names are retained.
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: RuntimeMetrics) -> Self {
+        self.limits.metrics = Some(metrics);
+        self
+    }
+
+    /// Configure 1..=64 workers and 1..=1024 pending jobs per shard (defaults: 8, 64).
+    /// Queue time still consumes the handler budget. Prefer small queues for slow work.
+    pub fn with_worker_limits(mut self, workers: usize, queue: usize) -> Result<Self> {
+        self.limits.configure(workers, queue)?;
+        Ok(self)
     }
 
     /// Observe non-interaction events without delaying replies. If the supplied
@@ -136,7 +153,8 @@ impl Bot {
     /// Stop polling the gateway when `shutdown` resolves, then allow a second
     /// for in-flight handlers. Cancellation drops futures; avoid blocking calls.
     pub async fn run_until(self, shutdown: impl Future<Output = ()>) -> Result<()> {
-        let workers = InteractionWorkers::new(self.client, Arc::new(self.router));
+        let workers =
+            InteractionWorkers::with_limits(self.client, Arc::new(self.router), self.limits);
         let gateway = if self.events.is_some() {
             self.gateway
         } else {
@@ -163,16 +181,20 @@ async fn dispatch(
         }
     } else if let Some(observer) = events {
         match observer.sender.try_send(event) {
-            Err(mpsc::error::TrySendError::Full(_)) if observer.required => {
-                return Err(Error::EventQueueFull);
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) if observer.required => {
-                return Err(Error::EventReceiverClosed);
-            }
             Err(mpsc::error::TrySendError::Full(_)) => {
+                count(workers.metrics.as_ref(), |c| &c.observer_full);
+                if observer.required {
+                    return Err(Error::EventQueueFull);
+                }
                 tracing::warn!("event observation queue full")
             }
-            _ => {}
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                count(workers.metrics.as_ref(), |c| &c.observer_closed);
+                if observer.required {
+                    return Err(Error::EventReceiverClosed);
+                }
+            }
+            Ok(()) => {}
         }
     }
     Ok(())

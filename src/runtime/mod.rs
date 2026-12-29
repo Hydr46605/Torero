@@ -3,9 +3,11 @@
 
 mod bot;
 mod context;
+mod metrics;
 mod router;
 mod workers;
 
 pub use bot::Bot;
 pub use context::Context;
+pub use metrics::{RuntimeMetrics, RuntimeSnapshot};
 pub use router::Router;

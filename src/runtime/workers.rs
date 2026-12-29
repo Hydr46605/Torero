@@ -5,7 +5,8 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::{Duration, Instant};
 
-use super::Router;
+use super::metrics::count;
+use super::{Router, RuntimeMetrics};
 use crate::client::Client;
 use crate::events::InteractionEvent;
 use crate::interactions::Reply;
@@ -29,9 +30,10 @@ struct InteractionBudget {
     answer_deadline: Instant,
 }
 
-struct WorkerLimits {
+pub(super) struct WorkerLimits {
     worker_count: usize,
     queue_capacity: usize,
+    pub(super) metrics: Option<RuntimeMetrics>,
 }
 
 impl WorkerLimits {
@@ -39,7 +41,19 @@ impl WorkerLimits {
         Self {
             worker_count,
             queue_capacity,
+            metrics: None,
         }
+    }
+
+    pub(super) fn configure(&mut self, workers: usize, queue: usize) -> crate::Result<()> {
+        if !(1..=64).contains(&workers) || !(1..=1024).contains(&queue) {
+            return Err(crate::Error::InvalidInput(
+                "worker or queue limit out of range",
+            ));
+        }
+        self.worker_count = workers;
+        self.queue_capacity = queue;
+        Ok(())
     }
 }
 
@@ -52,6 +66,7 @@ impl Default for WorkerLimits {
 pub struct InteractionWorkers {
     sender: mpsc::Sender<InteractionJob>,
     tasks: JoinSet<()>,
+    pub(super) metrics: Option<RuntimeMetrics>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -63,21 +78,38 @@ pub enum SubmissionError {
 }
 
 impl InteractionWorkers {
-    pub fn new(client: Client, router: Arc<Router>) -> Self {
-        Self::with_limits(client, router, WorkerLimits::default())
-    }
-
-    fn with_limits(client: Client, router: Arc<Router>, limits: WorkerLimits) -> Self {
+    pub(super) fn with_limits(client: Client, router: Arc<Router>, limits: WorkerLimits) -> Self {
         let (sender, receiver) = mpsc::channel(limits.queue_capacity);
         let receiver = Arc::new(Mutex::new(receiver));
         let mut tasks = JoinSet::new();
         for _ in 0..limits.worker_count {
-            tasks.spawn(run_worker(receiver.clone(), client.clone(), router.clone()));
+            tasks.spawn(run_worker(
+                receiver.clone(),
+                client.clone(),
+                router.clone(),
+                limits.metrics.clone(),
+            ));
         }
-        Self { sender, tasks }
+        Self {
+            sender,
+            tasks,
+            metrics: limits.metrics,
+        }
     }
 
     pub async fn submit(&self, interaction: Box<InteractionEvent>) -> Result<(), SubmissionError> {
+        let result = self.enqueue(interaction).await;
+        count(self.metrics.as_ref(), |c| {
+            if result.is_ok() {
+                &c.accepted
+            } else {
+                &c.rejected
+            }
+        });
+        result
+    }
+
+    async fn enqueue(&self, interaction: Box<InteractionEvent>) -> Result<(), SubmissionError> {
         let arrived_at = Instant::now();
         let deadline = arrived_at + HANDLER_BUDGET;
         let slot = tokio::time::timeout_at(deadline, self.sender.reserve())
@@ -95,7 +127,9 @@ impl InteractionWorkers {
     }
 
     pub async fn shutdown(self) {
-        let Self { sender, mut tasks } = self;
+        let Self {
+            sender, mut tasks, ..
+        } = self;
         drop(sender);
         let draining = drain_workers(&mut tasks);
         if tokio::time::timeout(SHUTDOWN_GRACE, draining)
@@ -127,9 +161,25 @@ async fn abort_workers(tasks: &mut JoinSet<()>) {
     }
 }
 
-async fn run_worker(receiver: SharedReceiver, client: Client, router: Arc<Router>) {
+async fn run_worker(
+    receiver: SharedReceiver,
+    client: Client,
+    router: Arc<Router>,
+    metrics: Option<RuntimeMetrics>,
+) {
     while let Some(job) = receive_job(&receiver).await {
-        process_job_isolated(job, &client, &router).await;
+        let outcome = std::panic::AssertUnwindSafe(process_interaction_job(
+            job,
+            &client,
+            &router,
+            metrics.as_ref(),
+        ))
+        .catch_unwind()
+        .await;
+        if outcome.is_err() {
+            count(metrics.as_ref(), |c| &c.panics);
+            tracing::error!("interaction job panicked; worker continues with the next interaction");
+        }
     }
 }
 
@@ -138,64 +188,74 @@ async fn receive_job(receiver: &SharedReceiver) -> Option<InteractionJob> {
     receiver.recv().await
 }
 
-async fn process_job_isolated(job: InteractionJob, client: &Client, router: &Router) {
-    let outcome = std::panic::AssertUnwindSafe(process_interaction_job(job, client, router))
-        .catch_unwind()
-        .await;
-    if outcome.is_err() {
-        tracing::error!("interaction job panicked; worker continues with the next interaction");
-    }
-}
-
-async fn process_interaction_job(job: InteractionJob, client: &Client, router: &Router) {
+async fn process_interaction_job(
+    job: InteractionJob,
+    client: &Client,
+    router: &Router,
+    metrics: Option<&RuntimeMetrics>,
+) {
     let Some(budget) = interaction_budget(job.arrived_at, Instant::now()) else {
+        count(metrics, |c| &c.expired);
         tracing::warn!("interaction expired before its handler could start");
         return;
     };
     let interaction: Arc<InteractionEvent> = job.interaction.into();
-    let Some(response) = route_within_budget(interaction.clone(), router, &budget).await else {
+    let Some(response) = route_within_budget(interaction.clone(), router, &budget, metrics).await
+    else {
         return;
     };
-    answer_within_budget(&interaction, client, &response, &budget).await;
+    let sent = answer_within_budget(&interaction, client, &response, &budget).await;
+    count(
+        metrics,
+        |c| if sent { &c.answered } else { &c.answer_errors },
+    );
 }
 
 async fn route_within_budget(
     interaction: Arc<InteractionEvent>,
     router: &Router,
     budget: &InteractionBudget,
+    metrics: Option<&RuntimeMetrics>,
 ) -> Option<Reply> {
     let routing = router.route_shared(interaction);
     match tokio::time::timeout_at(budget.handler_deadline, routing).await {
         Ok(result) if Instant::now() < budget.handler_deadline => match result {
-            Ok(reply) => reply,
+            Ok(reply) => {
+                if reply.is_none() {
+                    count(metrics, |c| &c.unmatched);
+                }
+                reply
+            }
             Err(_) => {
+                count(metrics, |c| &c.handler_errors);
                 tracing::warn!("interaction handler failed");
                 Some(Reply::private_message("Could not complete this request."))
             }
         },
         Ok(_) | Err(_) => {
+            count(metrics, |c| &c.expired);
             tracing::warn!("interaction handler exceeded its deadline");
             None
         }
     }
 }
 
-// 4 parameters: interaction identity, transport, payload, and deadline are independent parts of one answer attempt.
 async fn answer_within_budget(
     interaction: &InteractionEvent,
     client: &Client,
     response: &Reply,
     budget: &InteractionBudget,
-) {
+) -> bool {
     let answering = client.answer_interaction(&interaction.id, &interaction.token, response);
     match tokio::time::timeout_at(budget.answer_deadline, answering).await {
-        Ok(Ok(())) => {}
+        Ok(Ok(())) => return true,
         Ok(Err(error)) => tracing::warn!(
             error = %error,
             "could not answer the interaction"
         ),
         Err(_) => tracing::warn!("interaction answer exceeded its deadline"),
     }
+    false
 }
 
 fn interaction_budget(arrived_at: Instant, now: Instant) -> Option<InteractionBudget> {
