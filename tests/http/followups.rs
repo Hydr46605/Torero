@@ -92,6 +92,22 @@ async fn channel_messages_use_the_documented_send_edit_and_delete_paths() {
 }
 
 #[tokio::test]
+async fn channel_deletion_never_replays_after_rate_limiting() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/channels/456/messages/789"))
+        .respond_with(json_error(429, "slow_down", "private-marker"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let error = contract_client(&server)
+        .delete_message(&matador_id("456"), &matador_id("789"))
+        .await
+        .unwrap_err();
+    assert!(!format!("{error:?}").contains("private-marker"));
+}
+
+#[tokio::test]
 async fn message_creation_does_not_retry_a_non_idempotent_post_after_rate_limiting() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

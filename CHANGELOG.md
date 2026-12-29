@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.4] - 2026-12-29
+
+- Submit channel message deletions once. Do not replay a DELETE on HTTP 429
+  or include server-provided text in the error.
+
 ## [1.9.3] - 2026-12-29
 
 - Expose optional server names and usernames from scoped gateway snapshots.

@@ -90,6 +90,7 @@ impl Client {
         self.send(request).await
     }
 
+    /// Submit one deletion. Check the channel before deciding whether to try again.
     pub async fn delete_message(
         &self,
         channel_id: &MatadorId,
@@ -101,7 +102,6 @@ impl Client {
             "/channels/{channel}/messages/{message}",
             path,
         );
-        self.send(request).await?;
-        Ok(())
+        self.execute(request.private_once()).await
     }
 }

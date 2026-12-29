@@ -2295,7 +2295,7 @@ dependencies = [
 
 [[package]]
 name = "torero"
-version = "1.9.3"
+version = "1.9.4"
 dependencies = [
  "bytes",
  "futures-util",
