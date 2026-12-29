@@ -85,7 +85,7 @@ impl ServerCache {
         }
     }
 
-    /// Count each server, channel, overwrite, role, member and role assignment once.
+    /// Count each server, channel, emoji name, overwrite, role, member and role assignment once.
     /// The cap applies to retained entries, not temporary frames or caller-held snapshots.
     pub fn with_limit(limit: usize) -> Self {
         Self {

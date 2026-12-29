@@ -24,6 +24,30 @@ fn seed(cache: &ServerCache) {
 }
 
 #[test]
+fn emoji_names_distinguish_empty_from_unavailable_and_count_toward_budget() {
+    let cache = ServerCache::with_limit(4);
+    deliver(
+        &cache,
+        "READY",
+        json!({"servers":[
+            {"id":"1","emoji":[{"name":"Wave","id":"42","picture":"u-icon"}]},
+            {"id":"2","emoji":[]},{"id":"3","emoji":[{"name":"oops","server_id":"2"}]}
+        ]}),
+    );
+    let server = |id| cache.server(&ServerId::parse(id).unwrap()).unwrap();
+    assert!(server("1").emoji_names().unwrap().contains("Wave"));
+    assert!(server("2").emoji_names().unwrap().is_empty());
+    assert!(server("3").emoji_names().is_none());
+    assert_eq!(cache.usage().entries, 4);
+    deliver(
+        &cache,
+        "SERVER_CREATE",
+        json!({"id":"4","emoji":[{"name":"four"}]}),
+    );
+    assert_eq!(cache.status(), CacheStatus::LimitExceeded);
+}
+
+#[test]
 fn named_channels_follow_the_current_server_and_exclude_voice() {
     let cache = ServerCache::default();
     let id = ServerId::parse("1").unwrap();

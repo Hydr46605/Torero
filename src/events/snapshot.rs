@@ -29,6 +29,7 @@ pub struct ServerSnapshot {
     pub(super) rule_count: usize,
     pub(super) channels: Option<Arc<HashSet<MatadorId>>>,
     pub(super) text_channels: Arc<HashMap<MatadorId, String>>,
+    emoji: Option<Arc<HashSet<String>>>,
     roles: Option<Arc<RoleMap>>,
     pub(super) members: Option<Arc<Members>>,
 }
@@ -54,8 +55,15 @@ impl ServerSnapshot {
         &self.text_channels
     }
 
+    /// Names from the last server snapshot. Missing or malformed lists are
+    /// unknown, not empty. This is neither an ownership nor a permission check.
+    pub fn emoji_names(&self) -> Option<&HashSet<String>> {
+        self.emoji.as_deref()
+    }
+
     pub(super) fn entries(&self) -> usize {
         1 + self.rule_count
+            + self.emoji_names().map_or(0, HashSet::len)
             + self.channel_ids().map_or(0, HashSet::len)
             + self.roles().map_or(0, HashMap::len)
             + self.members.as_ref().map_or(0, |members| members.entries)
@@ -105,6 +113,7 @@ struct Server<'a> {
     server_id: Option<ServerId>,
     #[serde(borrow)]
     channels: Option<Vec<&'a RawValue>>,
+    emoji: Option<&'a RawValue>,
     roles: Option<Vec<&'a RawValue>>,
     members: Option<Vec<&'a RawValue>>,
 }
@@ -112,6 +121,25 @@ struct Server<'a> {
 #[derive(Deserialize)]
 struct Identity {
     id: MatadorId,
+}
+
+#[derive(Deserialize)]
+struct Emoji {
+    name: String,
+    server_id: Option<ServerId>,
+}
+
+fn emoji_names(raw: &RawValue, server: &ServerId) -> Option<HashSet<String>> {
+    let rows: Vec<&RawValue> = serde_json::from_str(raw.get()).ok()?;
+    rows.into_iter()
+        .map(|row| {
+            let emoji: Emoji = object(row).ok()?;
+            check_scope(server, emoji.server_id.as_ref()).ok()?;
+            let name = emoji.name;
+            (!name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control))
+                .then_some(name)
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -196,6 +224,10 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         .transpose()?;
     let snapshot = ServerSnapshot {
         owner: server.owner_id,
+        emoji: server
+            .emoji
+            .and_then(|raw| emoji_names(raw, &id))
+            .map(Arc::new),
         rule_count: rules.values().map(|rules| rules.len()).sum(),
         rules: Arc::new(rules),
         positions: Arc::new(positions),

@@ -87,7 +87,7 @@ If a relevant change is malformed or contradictory, reads return `None`
 until another valid `READY`. The snapshot option still rejects malformed
 detailed `READY` frames. Unknown event names have no effect.
 
-Each server, member, role, channel, overwrite and member-role assignment counts as
+Each server, member, role, channel, emoji name, overwrite and member-role assignment counts as
 one entry. The default cap is 100,000 retained entries. Crossing it clears
 the whole directory rather than silently evicting one server. Temporary
 decoding allocations and snapshots retained by callers are outside the
@@ -162,6 +162,7 @@ the unpacked directory as a path dependency for offline testing.
 | Owner, numeric role positions and channel overwrites | [Community types](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L1291-L1368) | Synthetic integer positions and decimal masks. Rank direction, default roles, inheritance and precedence are not confirmed. |
 | Message receipts, history, reports, reposts, downloads, invite and bot details | [Community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/api.py) | Mocked paths, ID checks, encoded segments, explicit byte limits, refused redirects and error privacy. No live requests. |
 | Optional READY membership and role bits | [Community cache](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/cache.py), [permission names](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/permissions.py) | Synthetic frames and loopback reconnect. Not effective permissions. |
+| `ServerSnapshot::emoji_names()` | [Community server and emoji shapes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L1291-L1368) | Last snapshot only. Missing or malformed lists return `None`. Names do not prove ownership or permission to create or delete emoji. |
 | Server inspection, report closure and channel commands | [Community bot routes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/api.py) | Mocked paths, status handling and redaction. Response schemas and live access are unconfirmed. |
 | Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
 | Message pagination, reply targets, reactions, pins and typing | [Bjarnos bot API groups](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L71-L255) | Request paths, escaping, queries and bodies |
