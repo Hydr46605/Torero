@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.2] - 2026-12-29
+
+- Route incoming slash interactions marked `kind: "command"` to chat handlers.
+  Continue accepting `"chat"` and leave command registration unchanged.
+
 ## [1.9.1] - 2026-12-29
 
 ### Keep channel reads in scope

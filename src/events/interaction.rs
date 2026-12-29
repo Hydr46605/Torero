@@ -45,6 +45,7 @@ pub struct InteractionContextIds {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InteractionKind {
+    #[serde(alias = "command")]
     Chat,
     Message,
     Person,

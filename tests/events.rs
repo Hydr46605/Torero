@@ -166,6 +166,17 @@ fn parses_interaction_events() {
 }
 
 #[test]
+fn gateway_command_dispatches_as_chat_even_with_activity_filtered() {
+    let frame = r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"command","name":"help","target":null,"typing":null}}"#;
+    let GatewayEvent::Interaction(event) = parse_with_activity_filter(frame, |_| false).unwrap()
+    else {
+        panic!("expected a command");
+    };
+    assert_eq!(event.kind, Some(InteractionKind::Chat));
+    assert_eq!(event.name.as_deref(), Some("help"));
+}
+
+#[test]
 fn classifies_unknown_interaction_kinds_for_forward_compatibility() {
     let event = parse_gateway_event(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"future","name":"ping"}}"#,
