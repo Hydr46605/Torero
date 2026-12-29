@@ -68,9 +68,10 @@ the process. Cache updates happen before observer filtering.
 ## Server cache
 
 `ServerCache` is optional, in memory and scoped to one active listener.
-It stores server, owner, bot and channel IDs, channel overwrites, role masks
-and positions, member IDs and listed roles. It does not store names,
-messages, tokens or DM contents.
+It stores visible server, role, channel and member identifiers and display
+names, channel kinds and parents, overwrites, role masks and positions,
+listed memberships and optional bot flags. It does not store messages,
+tokens or DM contents. An unknown overwrite list is not an empty list.
 
 | Input | Effect |
 | --- | --- |
