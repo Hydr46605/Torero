@@ -1,9 +1,10 @@
 use reqwest::Method;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 
 use super::{Channel, RequestSpec, Server};
-use crate::Result;
 use crate::ids::MatadorId;
+use crate::{Error, Result};
 
 /// Community bot routes. Supply a response type matching the server's JSON.
 /// These reads use a single attempt and suppress server text on errors.
@@ -44,6 +45,46 @@ impl Server<'_> {
 }
 
 impl Channel<'_> {
+    /// Read only the earlier versions of one message. Keep this data private.
+    pub async fn message_edits<T: DeserializeOwned>(&self, message: &MatadorId) -> Result<T> {
+        self.message_info(message, "/channels/{channel}/messages/{message}/edits")
+            .await
+    }
+
+    /// Read the native repost metadata for one announcement.
+    pub async fn repost_info<T: DeserializeOwned>(&self, message: &MatadorId) -> Result<T> {
+        self.message_info(message, "/channels/{channel}/messages/{message}/repost")
+            .await
+    }
+
+    async fn message_info<T: DeserializeOwned>(
+        &self,
+        message: &MatadorId,
+        route: &'static str,
+    ) -> Result<T> {
+        let path = route
+            .replace("{channel}", self.id.as_str())
+            .replace("{message}", message.as_str());
+        let spec = RequestSpec::new(Method::GET, route, path);
+        self.client.decode(spec.private_once()).await
+    }
+
+    /// Submit one native moderation report without automatic retries.
+    pub async fn report_message(&self, message: &MatadorId, reason: &str) -> Result<()> {
+        if reason.trim().is_empty() {
+            return Err(Error::InvalidInput("missing report reason"));
+        }
+        let path = format!("/channels/{}/messages/{message}/report", self.id);
+        let spec = RequestSpec::new(
+            Method::POST,
+            "/channels/{channel}/messages/{message}/report",
+            path,
+        );
+        self.client
+            .execute(spec.private_once().json(&json!({"reason":reason}))?)
+            .await
+    }
+
     /// Inspect channel-visible commands, not the bot application's registration catalog.
     pub async fn commands<T: DeserializeOwned>(&self) -> Result<T> {
         let path = format!("/channels/{}/commands", self.id);

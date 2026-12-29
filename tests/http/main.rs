@@ -1,6 +1,7 @@
 mod channel;
 mod contract;
 mod delivery;
+mod downloads;
 mod fixtures;
 mod followups;
 mod inspection;

@@ -2,6 +2,8 @@ use super::*;
 
 pub(super) fn gateway_websocket_config() -> WebSocketConfig {
     WebSocketConfig::default()
+        .read_buffer_size(16 * 1024)
+        .write_buffer_size(4 * 1024)
         .max_message_size(Some(MAX_GATEWAY_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_GATEWAY_FRAME_BYTES))
         .max_write_buffer_size(MAX_GATEWAY_WRITE_BUFFER_BYTES)

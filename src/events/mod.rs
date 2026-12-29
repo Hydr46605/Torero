@@ -58,6 +58,9 @@ struct Envelope<'a> {
 /// Local limit on the `d` object of an interaction, including options and selections.
 pub const MAX_INTERACTION_BYTES: usize = 256 * 1024;
 
+/// Per collection, including null options. Bounds heap growth from many tiny entries.
+pub const MAX_INTERACTION_ITEMS: usize = 1024;
+
 /// Decode a JSON object. Unknown event names need no owned JSON tree.
 pub fn parse_gateway_event(text: &str) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
@@ -69,6 +72,25 @@ pub fn parse_with_snapshots(text: &str) -> Result<GatewayEvent> {
     decode(&envelope(text)?, true)
 }
 
+/// Skip unwanted activity before allocating its typed payload. `READY` and
+/// `INTERACTION` always pass through. The predicate receives a wire event name.
+pub fn parse_with_activity_filter(text: &str, accept: fn(&str) -> bool) -> Result<GatewayEvent> {
+    filtered(&envelope(text)?, false, Some(accept))
+}
+
+fn filtered(
+    frame: &Envelope<'_>,
+    snapshots: bool,
+    accept: Option<fn(&str) -> bool>,
+) -> Result<GatewayEvent> {
+    if !matches!(frame.t.as_ref(), "READY" | "INTERACTION")
+        && accept.is_some_and(|allow| !allow(&frame.t))
+    {
+        return Ok(GatewayEvent::Ignored);
+    }
+    decode(frame, snapshots)
+}
+
 fn envelope(text: &str) -> Result<Envelope<'_>> {
     // Serde also accepts positional arrays for structs, but a frame must name its fields.
     if !text.trim_start().starts_with('{') {
@@ -77,9 +99,13 @@ fn envelope(text: &str) -> Result<Envelope<'_>> {
     Ok(serde_json::from_str(text)?)
 }
 
-pub(super) fn session_event(text: &str, snapshots: bool) -> Result<GatewayEvent> {
+pub(super) fn session_event(
+    text: &str,
+    snapshots: bool,
+    accept: Option<fn(&str) -> bool>,
+) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
-    match decode(&frame, snapshots) {
+    match filtered(&frame, snapshots, accept) {
         Err(error) if frame.t == "INTERACTION" => {
             tracing::warn!(%error, "discarding malformed interaction");
             Ok(GatewayEvent::Ignored)

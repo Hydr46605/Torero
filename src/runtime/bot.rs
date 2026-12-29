@@ -18,7 +18,12 @@ pub struct Bot {
     client: Client,
     gateway: Gateway,
     router: Router,
-    events: Option<mpsc::Sender<GatewayEvent>>,
+    events: Option<Observer>,
+}
+
+struct Observer {
+    sender: mpsc::Sender<GatewayEvent>,
+    required: bool,
 }
 
 impl Bot {
@@ -43,7 +48,30 @@ impl Bot {
     /// bounded channel fills, the newest observation is dropped with a warning.
     #[must_use]
     pub fn with_events(mut self, events: mpsc::Sender<GatewayEvent>) -> Self {
-        self.events = Some(events);
+        self.events = Some(Observer {
+            sender: events,
+            required: false,
+        });
+        self
+    }
+
+    /// Stop on the first failed observation instead of silently losing state.
+    /// The rejected event is not replayed. Rebuild state before restarting.
+    /// Replaces any previous observer configured with `with_events`.
+    #[must_use]
+    pub fn with_required_events(mut self, events: mpsc::Sender<GatewayEvent>) -> Self {
+        self.events = Some(Observer {
+            sender: events,
+            required: true,
+        });
+        self
+    }
+
+    /// Apply a local activity filter before allocating event payloads.
+    /// READY and interactions cannot be filtered.
+    #[must_use]
+    pub fn with_activity_filter(mut self, accept: fn(&str) -> bool) -> Self {
+        self.gateway = self.gateway.with_activity_filter(accept);
         self
     }
 
@@ -101,10 +129,15 @@ impl Bot {
     /// for in-flight handlers. Cancellation drops futures; avoid blocking calls.
     pub async fn run_until(self, shutdown: impl Future<Output = ()>) -> Result<()> {
         let workers = InteractionWorkers::new(self.client, Arc::new(self.router));
+        let gateway = if self.events.is_some() {
+            self.gateway
+        } else {
+            self.gateway.with_activity_filter(|_| false)
+        };
         let result = tokio::select! {
             biased;
             () = shutdown => Ok(()),
-            result = self.gateway.listen(|event| dispatch(&workers, self.events.as_ref(), event)) => result,
+            result = gateway.listen_checked(|event| dispatch(&workers, self.events.as_ref(), event)) => result,
         };
         workers.shutdown().await;
         result
@@ -113,16 +146,26 @@ impl Bot {
 
 async fn dispatch(
     workers: &InteractionWorkers,
-    events: Option<&mpsc::Sender<GatewayEvent>>,
+    events: Option<&Observer>,
     event: GatewayEvent,
-) {
+) -> Result<()> {
     if let GatewayEvent::Interaction(event) = event {
         if let Err(error) = workers.submit(event).await {
             tracing::warn!(%error, "dropping an interaction");
         }
-    } else if let Some(events) = events
-        && let Err(mpsc::error::TrySendError::Full(_)) = events.try_send(event)
-    {
-        tracing::warn!("event observation queue full");
+    } else if let Some(observer) = events {
+        match observer.sender.try_send(event) {
+            Err(mpsc::error::TrySendError::Full(_)) if observer.required => {
+                return Err(Error::EventQueueFull);
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) if observer.required => {
+                return Err(Error::EventReceiverClosed);
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                tracing::warn!("event observation queue full")
+            }
+            _ => {}
+        }
     }
+    Ok(())
 }

@@ -17,6 +17,7 @@ mod voice;
 
 pub use conversations::Channel;
 pub use direct::Conversation;
+pub use files::Download;
 pub use members::Member;
 pub use servers::Server;
 pub use threads::Thread;

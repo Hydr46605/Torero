@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use torero::Error;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::fixtures::{contract_client, json_error, json_response, matador_id, server_id};
@@ -45,6 +45,46 @@ async fn reads_stay_in_scope_and_decode_only_the_callers_projection() {
         ["ping"]
     );
     scope.close_report(&matador_id("56")).await.unwrap();
+}
+
+#[tokio::test]
+async fn message_history_and_report_are_bound_to_one_channel_and_message() {
+    let http = MockServer::start().await;
+    for suffix in ["edits", "repost"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/channels/2/messages/3/{suffix}")))
+            .respond_with(json_response(200, json!({"kind":suffix})))
+            .expect(1)
+            .mount(&http)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/api/v1/channels/2/messages/3/report"))
+        .and(body_json(json!({"reason":"private-marker"})))
+        .respond_with(json_error(429, "slow_down", "private-marker"))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let client = contract_client(&http);
+    let id = matador_id("2");
+    let message = matador_id("3");
+    let channel = client.channel(&id);
+    assert!(channel.report_message(&message, "  ").await.is_err());
+    assert_eq!(
+        channel.message_edits::<Value>(&message).await.unwrap()["kind"],
+        "edits"
+    );
+    assert_eq!(
+        channel.repost_info::<Value>(&message).await.unwrap()["kind"],
+        "repost"
+    );
+    let error = channel
+        .report_message(&message, "private-marker")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::MatadorApi { status: 429, .. }));
+    assert!(!format!("{error:?} {error}").contains("private-marker"));
+    assert_eq!(http.received_requests().await.unwrap().len(), 3);
 }
 
 #[tokio::test]

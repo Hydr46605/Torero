@@ -71,7 +71,7 @@ async fn missing_ready_times_out_the_gateway_session() {
 
 fn spawn_ignoring_session(address: SocketAddr) -> tokio::task::JoinHandle<SessionOutcome> {
     tokio::spawn(async move {
-        let mut ignore_events = |_| async {};
+        let mut ignore_events = |_| async { Ok(()) };
         gateway_for(address)
             .receive_events(&mut ignore_events)
             .await
@@ -99,6 +99,7 @@ async fn receive_with_ready_counter(
             if matches!(event, GatewayEvent::Ready(_)) {
                 seen_ready.fetch_add(1, Ordering::SeqCst);
             }
+            Ok(())
         }
     };
     gateway.receive_events(&mut count_ready).await

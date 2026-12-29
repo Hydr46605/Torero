@@ -82,6 +82,12 @@ pub enum Error {
     GatewayHandshake { status: u16 },
     #[error("gateway closed before READY")]
     GatewayClosedBeforeReady,
+    #[cfg(feature = "runtime")]
+    #[error("required event queue is full; resynchronize before restarting")]
+    EventQueueFull,
+    #[cfg(feature = "runtime")]
+    #[error("required event receiver closed")]
+    EventReceiverClosed,
     #[error("WebSocket transport failed: {0}")]
     WebSocketTransport(&'static str),
     #[error("gateway configuration is invalid: {0}")]

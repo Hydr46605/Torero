@@ -7,6 +7,66 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::fixtures::{contract_client, matador_id};
 
 #[tokio::test]
+async fn channel_writes_return_scoped_receipts_and_only_clear_selected_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/channels/42/messages"))
+        .and(body_json(json!({"content":"hello"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"9","channel_id":"42"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/channels/42/messages/9"))
+        .and(body_json(json!({"buttons":[],"cards":[]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = contract_client(&server);
+    let id = matador_id("42");
+    let channel = client.channel(&id);
+    let sent = channel
+        .send(&MessagePayload::new("hello"))
+        .await
+        .unwrap()
+        .unwrap();
+    let edit = MessagePayload::default().clear_buttons().clear_cards();
+    assert!(
+        channel
+            .edit_message(&sent.id, &edit)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        json!(MessagePayload::default().clear_menus()),
+        json!({"menus":[]})
+    );
+}
+
+#[tokio::test]
+async fn wrong_receipts_do_not_trigger_a_second_write() {
+    for receipt in [
+        json!({"id":"9","channel_id":"8"}),
+        json!({"id":"8","channel_id":"42"}),
+        json!(["9", "42", null, null]),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("PATCH"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(receipt))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = contract_client(&server)
+            .channel(&matador_id("42"))
+            .edit_message(&matador_id("9"), &MessagePayload::new("hello"))
+            .await;
+        assert!(matches!(result, Err(Error::InvalidInput(_))));
+    }
+}
+
+#[tokio::test]
 async fn page_preserves_missing_content_and_reply_target() {
     let server = MockServer::start().await;
     let client = contract_client(&server);

@@ -10,6 +10,7 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 10;
 
 pub(crate) struct GatewayReadState {
     pub(crate) snapshots: bool,
+    pub(crate) activity_filter: Option<fn(&str) -> bool>,
     ready: bool,
     waiting_for_pong: bool,
     ready_deadline: tokio::time::Instant,
@@ -19,6 +20,7 @@ impl GatewayReadState {
     pub(crate) fn new() -> Self {
         Self {
             snapshots: false,
+            activity_filter: None,
             ready: false,
             waiting_for_pong: false,
             ready_deadline: tokio::time::Instant::now() + READY_TIMEOUT,

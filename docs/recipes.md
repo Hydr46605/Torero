@@ -36,6 +36,40 @@ async fn send_clip(client: &Client, channel: &MatadorId, ogg: Vec<u8>) -> Result
 }
 ```
 
+## Check delivery
+
+Use `Channel::send` when you need the returned message ID. The older
+`Client::send_message` still ignores the success body. An empty success
+response means `Ok(None)`, not an invitation to resend.
+
+```rust,no_run
+use torero::prelude::*;
+
+async fn publish(client: &Client, id: &MatadorId) -> Result<()> {
+    let channel = client.channel(id);
+    if let Some(sent) = channel.send(&MessagePayload::new("Sign-ups open")).await? {
+        channel.edit_message(&sent.id, &MessagePayload::new("Sign-ups closed")
+            .clear_buttons().clear_menus()).await?;
+    }
+    Ok(())
+}
+```
+
+On edit, omitted collections stay unchanged. Clearing a collection sends
+an empty array. If decoding a receipt fails, check the channel before retrying.
+
+Choose the smallest acceptable download limit. A filename is a single
+remote name, not a local path. No file is created and no decoder runs.
+
+```rust,no_run
+use torero::prelude::*;
+
+async fn clip_size(client: &Client, file: &MatadorId) -> Result<usize> {
+    let clip = client.download_file(file, "notice.ogg", 512 * 1024).await?;
+    Ok(clip.as_ref().len())
+}
+```
+
 ## Post a poll
 
 Choices keep their order. `channel.vote(&message_id, &[0])` selects the first
@@ -82,17 +116,28 @@ async fn schedule(client: &Client, server: &ServerId, start: u64) -> Result<()> 
 interaction tokens to the observer. Keep draining it: when full, the newest
 observation is dropped so a stalled consumer cannot delay command answers.
 Use `Gateway::listen` instead when your application needs backpressure.
+For a consumer that cannot continue after a missed observation, use
+`with_required_events`. A full queue ends the run with `Error::EventQueueFull`.
+A failed send to a closed receiver returns `Error::EventReceiverClosed`.
+Neither error retries the missed event or reconnects the bot. Invalidate
+local state before restarting. Already accepted interactions can still finish.
 
 ```rust,no_run
 use torero::prelude::*;
 
 async fn run(bot: Bot) -> Result<()> {
     let (events, mut feed) = tokio::sync::mpsc::channel(32);
-    let listener = bot.with_events(events).run();
+    let listener = bot
+        .with_activity_filter(|kind| matches!(kind, "MEMBER_JOIN" | "MEMBER_LEAVE"))
+        .with_required_events(events)
+        .run();
     let observe = async {
         while let Some(event) = feed.recv().await {
-            if let GatewayEvent::Ready(ready) = event {
-                println!("Connected to {} servers", ready.server_ids().len());
+            match event {
+                GatewayEvent::Ready(ready) => println!("Connected to {} servers", ready.server_ids().len()),
+                GatewayEvent::MemberJoined(_) => println!("Member joined"),
+                GatewayEvent::MemberLeft(_) => println!("Member left"),
+                _ => {}
             }
         }
     };
@@ -100,6 +145,10 @@ async fn run(bot: Bot) -> Result<()> {
     result
 }
 ```
+
+The filter takes a wire event name and runs before decoding its data.
+`READY` and `INTERACTION` bypass the filter. Only `READY` also reaches the
+observer. This saves local work, not network traffic.
 
 ## Inspect a server snapshot
 

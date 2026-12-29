@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use reqwest::Url;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -39,6 +39,7 @@ pub struct Gateway {
     token: Arc<BotToken>,
     shard: Option<GatewayShard>,
     snapshots: bool,
+    activity_filter: Option<fn(&str) -> bool>,
 }
 
 struct SessionOutcome {
@@ -74,7 +75,16 @@ impl Gateway {
             token,
             shard: None,
             snapshots: false,
+            activity_filter: None,
         }
+    }
+
+    /// Filter by wire name before decoding activity. READY and INTERACTION
+    /// always pass through. This does not change the bot's portal permissions.
+    #[must_use]
+    pub fn with_activity_filter(mut self, accept: fn(&str) -> bool) -> Self {
+        self.activity_filter = Some(accept);
+        self
     }
 
     #[must_use]
@@ -94,7 +104,7 @@ impl Gateway {
     pub async fn probe_ready(&self) -> Result<()> {
         let mut socket = self.connect().await?;
         let mut state = GatewayReadState::new();
-        let mut discard = |_: GatewayEvent| std::future::ready(());
+        let mut discard = |_: GatewayEvent| std::future::ready(Ok(()));
         while !state.is_ready() {
             let SocketRead::Message(message) = next_socket_message(&mut socket, &mut state).await?
             else {
@@ -118,6 +128,17 @@ impl Gateway {
         HandleEvent: FnMut(GatewayEvent) -> EventFuture,
         EventFuture: Future<Output = ()>,
     {
+        self.listen_checked(|event| on_event(event).map(Ok)).await
+    }
+
+    pub(crate) async fn listen_checked<HandleEvent, EventFuture>(
+        &self,
+        mut on_event: HandleEvent,
+    ) -> Result<()>
+    where
+        HandleEvent: FnMut(GatewayEvent) -> EventFuture,
+        EventFuture: Future<Output = Result<()>>,
+    {
         let mut reconnect = ReconnectState::new();
         loop {
             let outcome = self.receive_events(&mut on_event).await;
@@ -137,7 +158,7 @@ impl Gateway {
     ) -> SessionOutcome
     where
         HandleEvent: FnMut(GatewayEvent) -> EventFuture,
-        EventFuture: Future<Output = ()>,
+        EventFuture: Future<Output = Result<()>>,
     {
         let mut socket = match self.connect().await {
             Ok(socket) => socket,
@@ -150,6 +171,7 @@ impl Gateway {
         };
         let mut state = GatewayReadState::new();
         state.snapshots = self.snapshots;
+        state.activity_filter = self.activity_filter;
         let result = read_messages(&mut socket, on_event, &mut state).await;
         let readiness = if state.is_ready() {
             GatewaySessionReadiness::Ready
@@ -185,7 +207,7 @@ async fn read_messages<HandleEvent, EventFuture>(
 ) -> Result<()>
 where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
-    EventFuture: Future<Output = ()>,
+    EventFuture: Future<Output = Result<()>>,
 {
     loop {
         let disposition = match next_socket_message(socket, state).await? {
@@ -242,7 +264,7 @@ async fn handle_socket_message<HandleEvent, EventFuture>(
 ) -> Result<MessageDisposition>
 where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
-    EventFuture: Future<Output = ()>,
+    EventFuture: Future<Output = Result<()>>,
 {
     match message {
         Ok(Message::Text(text)) => process_text_event(text.as_str(), on_event, state).await,
@@ -263,14 +285,14 @@ async fn process_text_event<HandleEvent, EventFuture>(
 ) -> Result<MessageDisposition>
 where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
-    EventFuture: Future<Output = ()>,
+    EventFuture: Future<Output = Result<()>>,
 {
-    let event = session_event(text, state.snapshots)?;
+    let event = session_event(text, state.snapshots, state.activity_filter)?;
     if matches!(event, GatewayEvent::Ready(_)) {
         state.mark_ready();
     }
     if state.is_ready() && !matches!(event, GatewayEvent::Ignored) {
-        on_event(event).await;
+        on_event(event).await?;
     }
     Ok(MessageDisposition::Continue)
 }
@@ -312,6 +334,8 @@ fn gateway_timeout_error(operation: &'static str, timeout: Duration) -> Error {
 
 fn is_permanent_failure(error: &Error) -> bool {
     match error {
+        #[cfg(feature = "runtime")]
+        Error::EventQueueFull | Error::EventReceiverClosed => true,
         Error::GatewayHandshake { status } => {
             (300..500).contains(status) && !matches!(status, 408 | 429)
         }

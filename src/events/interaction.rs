@@ -66,7 +66,7 @@ struct InteractionWire {
     name: Option<String>,
     #[serde(default)]
     options: InteractionOptions,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "selections")]
     values: Vec<String>,
     channel_id: Option<Identity>,
     channel: Option<Identity>,
@@ -78,6 +78,33 @@ struct InteractionWire {
     user: Option<Identity>,
     message_id: Option<Identity>,
     message: Option<Identity>,
+}
+
+fn selections<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<String>, D::Error> {
+    struct Selections;
+
+    impl<'de> serde::de::Visitor<'de> for Selections {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a bounded list of menu selections")
+        }
+
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: S,
+        ) -> Result<Self::Value, S::Error> {
+            let mut values = Vec::new();
+            while let Some(value) = seq.next_element()? {
+                if values.len() == super::MAX_INTERACTION_ITEMS {
+                    return Err(serde::de::Error::custom("too many menu selections"));
+                }
+                values.push(value);
+            }
+            Ok(values)
+        }
+    }
+    decoder.deserialize_seq(Selections)
 }
 
 impl From<InteractionWire> for InteractionEvent {

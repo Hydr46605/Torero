@@ -14,6 +14,10 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Replace or remove commands | `replace_commands`, `Client::delete_command` |
 | Answer, edit or withdraw an interaction | `Client::answer_interaction`, `edit_interaction_answer`, `withdraw_interaction_answer` |
 | Read, reply, edit, delete and react | `Client::messages`, `MessagePayload`, `react`, `unreact` |
+| Check the returned ID after sending or editing | `Channel::send`, `Channel::edit_message` |
+| Inspect edits, reposts or submit a report | `Channel::message_edits`, `repost_info`, `report_message` |
+| Retrieve bounded binary data | `Client::download_file`, `download_media` |
+| Preview an invite or a public bot profile | `Client::invite_info`, `bot_card` |
 | Upload a file, read pins, publish or remove previews | `Client::channel` |
 | Create text, voice, stage, category, announcement or forum channels | `Client::server`, `ChannelKind` |
 | Manage channel permissions | `Target`, `Overwrite`, `Channel::set_overwrite` |
@@ -48,8 +52,12 @@ are observations, not permission changes you can rely on for authorization.
 | `VOICE_MOVE` | Destination channel or an explicit null for disconnect |
 
 Unknown names and incomplete activity projections become `Ignored`. `Gateway`
-skips those frames. `Bot::with_events` forwards non-interaction events to a
-bounded queue. A consumer that needs every event should drive `Gateway` directly.
+skips those frames. `Bot::with_events` drops new observations on overflow;
+`Bot::with_required_events` stops on the first failed send. `Gateway::listen`
+backpressures the socket. None provides durable delivery or replay.
+`with_activity_filter` skips unwanted activity before decoding its payload.
+Bots without an observer do this automatically. Portal switches still
+determine which data reaches the process.
 
 ## Boundaries
 
@@ -85,11 +93,12 @@ application responsibilities.
 
 | Boundary | Torero policy |
 | --- | --- |
-| HTTP reads | Up to 1 MiB per response, including chunked responses and error pages |
+| HTTP reads | Up to 1 MiB per response, including chunked responses and error pages, except successful binary downloads |
+| File and media downloads | Caller-specified cap of 1 to 25,000,000 bytes. Error pages use the smaller of this cap and 1 MiB. |
 | Rate limits | At most three retries for eligible idempotent requests on HTTP 429. An interval above 60 seconds returns the error immediately. |
 | Initial interaction answer | One attempt, at most four seconds and subject to the runtime deadline |
 | Gateway | 2 MiB per WebSocket frame, 8 MiB per assembled message |
-| Interaction | 256 KiB for the JSON `d` object. The live gateway skips oversized interactions without closing the connection. |
+| Interaction | 256 KiB for the JSON `d` object, 1,024 options including nulls and 1,024 menu selections. The live gateway skips oversized interactions without closing the connection. |
 | Channel sends | Ten messages per eight seconds per channel, shared by clones of the same client |
 
 These are SDK limits. Matador can impose stricter limits. `Retry-After` accepts
@@ -104,7 +113,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.2`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.3`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 
@@ -112,6 +121,7 @@ the unpacked directory as a path dependency for offline testing.
 
 | Operation | Basis | Verification in Torero |
 | --- | --- | --- |
+| Message receipts, history, reports, reposts, downloads, invite and bot details | [Community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/api.py) | Mocked paths, ID checks, encoded segments, explicit byte limits, refused redirects and error privacy. No live requests. |
 | Optional READY membership and role bits | [Community cache](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/cache.py), [permission names](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/permissions.py) | Synthetic frames and loopback reconnect. Not effective permissions. |
 | Server inspection, report closure and channel commands | [Community bot routes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/api.py) | Mocked paths, status handling and redaction. Response schemas and live access are unconfirmed. |
 | Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
@@ -125,3 +135,13 @@ The owner of a developer application is not the bot account. A profile
 `avatar` is not a card `picture`, a developer application icon, a banner or
 a decoration. The community SDK exposes decorations on its user-only surface.
 Torero does not use an end-user credential or assume a bot can perform those edits.
+
+## Known gaps
+
+The [community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/bot.py)
+is evidence for individual contracts, not an official list of bot rights.
+Torero does not yet resolve effective permissions or maintain a live directory.
+Other gaps include role and channel reordering, editing member settings,
+filter replacement, webhook management, Home posts and additional voice controls.
+Voice playback is send-only. The SDK exposes native polls and scheduled
+events; it does not run a second voting or scheduling system.

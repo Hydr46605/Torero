@@ -25,6 +25,10 @@ has escaped, rotate it in the Matador developer portal before investigating.
   before deciding how much work to queue in your own application.
 - A network error after a write does not prove the write failed. Reconcile the
   result before resending a message, creating another role or replacing commands.
+- Choose a download ceiling before fetching files. Treat the bytes as untrusted.
+  Never use a remote filename as a local path or log the raw response.
+- A `READY` snapshot can be stale or incomplete. A required observer stops on
+  delivery failure but does not roll back accepted jobs or restore lost events.
 - Use trusted media inputs. A WebRTC offer advertises an interface address and
   contains temporary credentials. Treat SDP, invite codes and webhook URLs as
   secrets. Use a trusted origin for both HTTP and media signaling.

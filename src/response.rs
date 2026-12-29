@@ -5,7 +5,7 @@ use crate::client::request::{RequestSpec, Route};
 use crate::error::{Error, Result};
 use crate::token::BotToken;
 
-const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const UNKNOWN_ERROR_CODE: &str = "unknown";
 
 #[derive(Default, serde::Deserialize)]
@@ -20,7 +20,11 @@ pub(crate) async fn read_api_response(
     token: &BotToken,
 ) -> Result<Bytes> {
     let status = response.status();
-    let body = read_response_body(response).await?;
+    let mut limit = request.policy.response_limit;
+    if !status.is_success() {
+        limit = limit.min(MAX_RESPONSE_BYTES);
+    }
+    let body = read_response_body(response, limit).await?;
     if status.is_success() {
         return Ok(body);
     }
@@ -62,41 +66,37 @@ fn safe_error_details(body: &[u8], token: &BotToken) -> ApiErrorBody {
     }
 }
 
-const TOO_LARGE: Error = Error::ResponseBodyTooLarge {
-    limit: MAX_RESPONSE_BYTES,
-};
-
-async fn read_response_body(mut response: Response) -> Result<Bytes> {
+async fn read_response_body(mut response: Response, limit: usize) -> Result<Bytes> {
     let length = response.content_length().unwrap_or(0);
-    if length > MAX_RESPONSE_BYTES as u64 {
-        return Err(TOO_LARGE);
+    if length > limit as u64 {
+        return Err(Error::ResponseBodyTooLarge { limit });
     }
-    let Some(first) = next_chunk(&mut response, 0).await? else {
+    let Some(first) = next_chunk(&mut response, 0, limit).await? else {
         return Ok(Bytes::new());
     };
     // Most API responses fit in one network buffer. Only copy fragmented bodies.
-    let Some(second) = next_chunk(&mut response, first.len()).await? else {
+    let Some(second) = next_chunk(&mut response, first.len(), limit).await? else {
         return Ok(first);
     };
     let mut body = BytesMut::with_capacity((length as usize).max(first.len() + second.len()));
     body.extend_from_slice(&first);
     body.extend_from_slice(&second);
-    while let Some(chunk) = next_chunk(&mut response, body.len()).await? {
+    while let Some(chunk) = next_chunk(&mut response, body.len(), limit).await? {
         body.extend_from_slice(&chunk);
     }
     Ok(body.freeze())
 }
 
-async fn next_chunk(response: &mut Response, used: usize) -> Result<Option<Bytes>> {
+async fn next_chunk(response: &mut Response, used: usize, limit: usize) -> Result<Option<Bytes>> {
     let chunk = response
         .chunk()
         .await
         .map_err(reqwest::Error::without_url)?;
     if chunk
         .as_ref()
-        .is_some_and(|bytes| bytes.len() > MAX_RESPONSE_BYTES - used)
+        .is_some_and(|bytes| bytes.len() > limit - used)
     {
-        return Err(TOO_LARGE);
+        return Err(Error::ResponseBodyTooLarge { limit });
     }
     Ok(chunk)
 }
@@ -131,20 +131,36 @@ mod tests {
         let half = Bytes::from(vec![b'x'; MAX_RESPONSE_BYTES / 2]);
         let response = streamed(vec![half.clone(), half.clone()]);
         assert_eq!(
-            read_response_body(response).await.unwrap().len(),
+            read_response_body(response, MAX_RESPONSE_BYTES)
+                .await
+                .unwrap()
+                .len(),
             MAX_RESPONSE_BYTES
         );
         let oversized = streamed(vec![half.clone(), half, Bytes::from_static(b"x")]);
         assert!(matches!(
-            read_response_body(oversized).await,
+            read_response_body(oversized, MAX_RESPONSE_BYTES).await,
             Err(Error::ResponseBodyTooLarge { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_download_limit_also_applies_without_content_length() {
+        let body = streamed(vec![
+            Bytes::from_static(b"abc"),
+            Bytes::from_static(b"de"),
+            Bytes::from_static(b"f"),
+        ]);
+        assert!(matches!(
+            read_response_body(body, 5).await,
+            Err(Error::ResponseBodyTooLarge { limit: 5 })
         ));
     }
 
     #[tokio::test]
     async fn a_single_chunk_needs_no_second_body_buffer() {
         let bytes = Bytes::from_static(b"hello");
-        let body = read_response_body(streamed(vec![bytes.clone()]))
+        let body = read_response_body(streamed(vec![bytes.clone()]), 5)
             .await
             .unwrap();
         assert_eq!(body.as_ptr(), bytes.as_ptr());

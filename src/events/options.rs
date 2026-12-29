@@ -4,11 +4,17 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum InteractionOptionValue {
     Text(String),
     Number(f64),
     Flag(bool),
+}
+
+impl fmt::Debug for InteractionOptionValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("InteractionOptionValue(<redacted>)")
+    }
 }
 
 impl<'de> Deserialize<'de> for InteractionOptionValue {
@@ -153,6 +159,9 @@ struct OptionEntries(Vec<NamedOption>);
 
 impl OptionEntries {
     fn insert<E: Error>(&mut self, entry: NamedOption) -> Result<(), E> {
+        if self.0.len() == super::MAX_INTERACTION_ITEMS {
+            return Err(E::custom("too many interaction options"));
+        }
         if entry.name.trim().is_empty() || entry.name.chars().any(char::is_control) {
             return Err(E::custom("invalid option name"));
         }

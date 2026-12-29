@@ -1,5 +1,37 @@
-use torero::events::{GatewayEvent, InteractionKind, InteractionOptionValue, parse_gateway_event};
+use serde_json::json;
+use torero::events::{
+    GatewayEvent, InteractionKind, InteractionOptionValue, MAX_INTERACTION_ITEMS,
+    parse_gateway_event, parse_with_activity_filter,
+};
 use torero::interactions::InteractionToken;
+
+#[test]
+fn filters_cannot_bypass_interaction_limits_or_remove_ready() {
+    let skip: fn(&str) -> bool = |_| false;
+    assert!(matches!(
+        parse_with_activity_filter(r#"{"t":"READY","d":{"servers":[]}}"#, skip),
+        Ok(GatewayEvent::Ready(_))
+    ));
+    let mut frame = json!({"t":"INTERACTION","d":{"id":"42","token":"fixture",
+        "values":vec!["";MAX_INTERACTION_ITEMS]}});
+    assert!(matches!(
+        parse_with_activity_filter(&frame.to_string(), skip),
+        Ok(GatewayEvent::Interaction(_))
+    ));
+    frame["d"]["values"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("extra"));
+    assert!(parse_with_activity_filter(&frame.to_string(), skip).is_err());
+    frame["d"]["values"] = json!([]);
+    frame["d"]["options"] = (0..=MAX_INTERACTION_ITEMS)
+        .map(|n| (n.to_string(), serde_json::Value::Null))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    assert!(parse_gateway_event(&frame.to_string()).is_err());
+    let value = InteractionOptionValue::Text("never-print".to_owned());
+    assert!(!format!("{value:?}").contains("never-print"));
+}
 
 #[test]
 fn parses_ready_events() {

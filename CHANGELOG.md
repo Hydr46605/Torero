@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.0] - 2026-12-29
+
+### Choose how to handle gateway load
+
+- `Bot::with_required_events` stops on a full or closed observer queue.
+  `with_events` keeps its best-effort behavior. Neither mode replays events.
+- `with_activity_filter` skips unwanted activity before decoding the payload.
+  Bots without an observer skip it automatically. READY and commands still run.
+- Reduce the initial WebSocket read buffer from 128 to 16 KiB. Keep the
+  existing frame and message ceilings. Move HTTP request streaming to tests.
+- Limit options and selections to 1,024 entries each, even within the 256 KiB
+  interaction ceiling. Individual option values now have redacted debug output.
+
+### Work with message receipts and files
+
+- `Channel::send` and `edit_message` check response IDs and accept empty
+  success bodies. Clear cards, buttons or menus explicitly on edit.
+- Download a file or picture with a caller-chosen limit. The SDK never writes
+  a local file. Inspect message edits, reposts, invite details and bot cards,
+  or submit a single native message report.
+
+See the [recipes](https://github.com/Hydr46605/Torero/blob/v1.3.0/docs/recipes.md)
+and [coverage gaps](https://github.com/Hydr46605/Torero/blob/v1.3.0/docs/architecture/overview.md#known-gaps).
+New HTTP contracts were tested with local fixtures.
+
 ## [1.2.0] - 2026-12-29
 
 ### Inspect a server without keeping a global cache

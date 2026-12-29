@@ -18,15 +18,18 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 pub(crate) struct RequestPolicy {
     pub(crate) timeout: Duration,
     pub(crate) rate_limit_retries: usize,
+    pub(crate) response_limit: usize,
 }
 
 pub(crate) const DEFAULT_POLICY: RequestPolicy = RequestPolicy {
     timeout: DEFAULT_TIMEOUT,
     rate_limit_retries: MAX_RATE_LIMIT_RETRIES,
+    response_limit: crate::response::MAX_RESPONSE_BYTES,
 };
 const INTERACTION_POLICY: RequestPolicy = RequestPolicy {
     timeout: INTERACTION_TIMEOUT,
     rate_limit_retries: 0,
+    response_limit: crate::response::MAX_RESPONSE_BYTES,
 };
 
 pub(crate) enum Route {

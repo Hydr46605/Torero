@@ -1,7 +1,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use torero::events::parse_gateway_event;
+use torero::events::{parse_gateway_event, parse_with_activity_filter};
 use torero::prelude::*;
 
 const COMMAND: &str = r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"chat","name":"ping","server_id":"9","options":{"repeat":2}}}"#;
@@ -35,6 +35,9 @@ fn main() -> Result<()> {
             black_box(parse_gateway_event(black_box(frame)).unwrap());
         });
     }
+    measure("ignored message (commands only)", || {
+        black_box(parse_with_activity_filter(black_box(MESSAGE), |_| false).unwrap());
+    });
     measure("parse and dispatch", || {
         use futures_util::FutureExt;
         let GatewayEvent::Interaction(event) = parse_gateway_event(black_box(COMMAND)).unwrap()

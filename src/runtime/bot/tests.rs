@@ -75,6 +75,85 @@ async fn oversized_interaction_does_not_run_or_interrupt_the_next_command() {
 }
 
 #[tokio::test]
+async fn required_observer_stops_on_full_or_closed_instead_of_reconnecting() {
+    for closed in [false, true] {
+        let (bot, http, listener) = fixture(Router::new()).await;
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        if closed {
+            rx.close();
+        }
+        let peer = async {
+            let mut socket = connected(&listener).await;
+            ready(&mut socket).await;
+            if !closed {
+                socket
+                    .send(Message::text(
+                        r#"{"t":"TYPING_START","d":{"channel_id":"1","user_id":"2"}}"#,
+                    ))
+                    .await
+                    .unwrap();
+            }
+            std::future::pending::<()>().await
+        };
+        let result = timeout(
+            Duration::from_secs(4),
+            bot.with_required_events(tx).run_until(peer),
+        )
+        .await
+        .unwrap();
+        if closed {
+            assert!(matches!(result, Err(Error::EventReceiverClosed)));
+        } else {
+            assert!(matches!(result, Err(Error::EventQueueFull)));
+            assert!(matches!(rx.try_recv(), Ok(GatewayEvent::Ready(_))));
+        }
+        assert!(http.received_requests().await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn filtering_a_burst_preserves_ready_member_events_and_command_delivery() {
+    let mut router = Router::new();
+    router
+        .chat("ping", "Check", |_| async {
+            Ok(Reply::public_message("Pong"))
+        })
+        .unwrap();
+    let (bot, http, listener) = fixture(router).await;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let bot = bot
+        .with_required_events(tx)
+        .with_activity_filter(|name| name == "MEMBER_JOIN");
+    let peer = async {
+        let mut socket = connected(&listener).await;
+        ready(&mut socket).await;
+        for _ in 0..256 {
+            socket
+                .send(Message::text(
+                    r#"{"t":"MESSAGE_CREATE","d":{"channel_id":"1","id":"2","content":"ignored"}}"#,
+                ))
+                .await
+                .unwrap();
+        }
+        socket
+            .send(Message::text(
+                r#"{"t":"MEMBER_JOIN","d":{"server_id":"1","user_id":"2"}}"#,
+            ))
+            .await
+            .unwrap();
+        let pong = expected_reply(&http, "9", json!({"content":"Pong"})).await;
+        command(&mut socket, "9", "ping").await;
+        pong.wait_until_satisfied().await;
+        assert!(matches!(rx.try_recv(), Ok(GatewayEvent::Ready(_))));
+        assert!(matches!(rx.try_recv(), Ok(GatewayEvent::MemberJoined(_))));
+    };
+    timeout(Duration::from_secs(6), bot.run_until(peer))
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn stalled_observer_cannot_block_a_command_or_receive_its_token() {
     let mut router = Router::new();
     router

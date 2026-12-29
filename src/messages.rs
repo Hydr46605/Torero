@@ -109,19 +109,19 @@ pub struct MessagePayload {
     content: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     previews: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    cards: Vec<Card>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    buttons: Vec<Button>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    menus: Vec<Menu>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cards: Option<Vec<Card>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    buttons: Option<Vec<Button>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    menus: Option<Vec<Menu>>,
 }
 
 impl std::fmt::Debug for MessagePayload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MessagePayload")
             .field("files", &self.files.len())
-            .field("cards", &self.cards.len())
+            .field("cards", &self.cards.as_ref().map(Vec::len))
             .finish_non_exhaustive()
     }
 }
@@ -176,24 +176,47 @@ impl MessagePayload {
     }
 
     pub fn with_card(mut self, card: Card) -> Self {
-        self.cards.push(card);
+        self.cards.get_or_insert_default().push(card);
         self
     }
 
     pub fn with_button(mut self, button: Button) -> Self {
-        self.buttons.push(button);
+        self.buttons.get_or_insert_default().push(button);
         self
     }
 
     pub fn with_menu(mut self, menu: Menu) -> Self {
-        self.menus.push(menu);
+        self.menus.get_or_insert_default().push(menu);
+        self
+    }
+
+    /// Send `cards: []` on edit. Omitting this field preserves existing cards.
+    pub fn clear_cards(mut self) -> Self {
+        self.cards = Some(Vec::new());
+        self
+    }
+
+    /// Send `buttons: []` on edit.
+    pub fn clear_buttons(mut self) -> Self {
+        self.buttons = Some(Vec::new());
+        self
+    }
+
+    /// Send `menus: []` on edit.
+    pub fn clear_menus(mut self) -> Self {
+        self.menus = Some(Vec::new());
         self
     }
 
     pub fn validate(&self) -> Result<()> {
-        validate_component_count("cards", self.cards.len(), MAX_CARDS)?;
-        validate_component_count("buttons", self.buttons.len(), MAX_BUTTONS)?;
-        validate_component_count("menus", self.menus.len(), MAX_MENUS)?;
-        validate_cards(&self.cards)
+        let cards = self.cards.as_deref().unwrap_or_default();
+        validate_component_count("cards", cards.len(), MAX_CARDS)?;
+        validate_component_count(
+            "buttons",
+            self.buttons.as_ref().map_or(0, Vec::len),
+            MAX_BUTTONS,
+        )?;
+        validate_component_count("menus", self.menus.as_ref().map_or(0, Vec::len), MAX_MENUS)?;
+        validate_cards(cards)
     }
 }

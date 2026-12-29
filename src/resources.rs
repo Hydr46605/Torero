@@ -62,15 +62,19 @@ struct InviteWire {
 impl TryFrom<InviteWire> for Invite {
     type Error = Error;
     fn try_from(wire: InviteWire) -> Result<Self> {
-        let code = wire.code;
+        Self::parse(wire.code)
+    }
+}
+
+impl Invite {
+    pub fn parse(code: impl Into<String>) -> Result<Self> {
+        let code = code.into();
         if matches!(code.as_str(), "" | "." | "..") || code.chars().any(char::is_control) {
             return Err(Error::InvalidInput("invalid invite code"));
         }
         Ok(Self(code))
     }
-}
 
-impl Invite {
     /// Treat the code as a credential. Do not log it or publish it by accident.
     pub fn code(&self) -> &str {
         &self.0

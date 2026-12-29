@@ -28,7 +28,7 @@ portal, never a personal session.
 In a Rust binary project, run:
 
 ```sh
-cargo add torero@1.2
+cargo add torero@1.3
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -77,6 +77,7 @@ If a create request times out, check the server before running it again.
 | --- | --- |
 | Answer buttons, menus, forms or suggestions | [Route a component][recipes] |
 | Send audio as a file | [Upload a clip][files] |
+| Download a file or edit a sent message | [Check delivery][delivery] |
 | Play audio in a call | [Enable WebRTC playback][voice] |
 | Post a poll or start a thread | [Channel recipes][polls] |
 | Run events, assign roles or manage DMs | [Resource scopes][coverage] |
@@ -91,6 +92,9 @@ If a create request times out, check the server before running it again.
 - `Gateway::listen` delivers typed events after `READY`, including channel
   message creation and edits. The callback runs in order; keep it short.
   `GatewayShard` selects one zero-based shard. Reconnect does not replay HTTP writes.
+- `Bot` skips activity payloads unless you attach an observer. Choose `with_events`
+  for optional notifications or `with_required_events` to stop on a full or closed
+  queue. Neither mode replays missed events.
 - `Router::route` dispatches locally without sending anything. `Bot` uses
   eight workers and a queue of 64. The 4.5-second budget includes queue time
   and reserves a second for HTTP. Avoid blocking or long-running handlers.
@@ -123,6 +127,7 @@ The [artwork has separate terms](https://github.com/Hydr46605/Torero/blob/main/a
 [polls]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#post-a-poll
 [coverage]: https://github.com/Hydr46605/Torero/blob/main/docs/architecture/overview.md
 [events]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#observe-events-alongside-commands
+[delivery]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#check-delivery
 [snapshots]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#inspect-a-server-snapshot
 [avatar]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#change-the-bot-avatar
 [security]: https://github.com/Hydr46605/Torero/blob/main/SECURITY.md
