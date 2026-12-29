@@ -92,6 +92,43 @@ async fn channel_messages_use_the_documented_send_edit_and_delete_paths() {
 }
 
 #[tokio::test]
+async fn onboarding_writes_are_single_attempt() {
+    let http = MockServer::start().await;
+    for (verb, route) in [
+        ("PUT", "members/20/roles/3"),
+        ("DELETE", "members/20/roles/3"),
+        ("POST", "channels"),
+        ("POST", "roles"),
+    ] {
+        Mock::given(method(verb))
+            .and(path(format!("/api/v1/servers/10/{route}")))
+            .respond_with(json_error(429, "slow_down", "private-marker"))
+            .expect(1)
+            .mount(&http)
+            .await;
+    }
+    let client = contract_client(&http);
+    let id = torero::ids::ServerId::parse("10").unwrap();
+    let server = client.server(&id);
+    let member = server.member(matador_id("20"));
+    let role = matador_id("3");
+    assert!(member.grant_role(&role).await.is_err());
+    assert!(member.revoke_role(&role).await.is_err());
+    assert!(
+        server
+            .create_channel("chat", torero::resources::ChannelKind::Text)
+            .await
+            .is_err()
+    );
+    assert!(
+        server
+            .create_role("Member", torero::commands::PermissionMask::zero())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn moderation_writes_do_not_replay_or_echo_server_text() {
     let server = MockServer::start().await;
     for (verb, route) in [("DELETE", "members"), ("PUT", "bans"), ("DELETE", "bans")] {

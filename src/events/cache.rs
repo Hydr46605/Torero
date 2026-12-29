@@ -292,6 +292,7 @@ impl Change {
                 member
             }
             None => snapshot::ParsedMember {
+                bot: None,
                 id: event
                     .user_id
                     .ok_or(Error::InvalidInput("missing member ID"))?,
@@ -338,6 +339,7 @@ impl State {
             Change::Channel(change, created) => {
                 let snapshot::ChannelChange {
                     event,
+                    description,
                     rules,
                     text_name,
                 } = change;
@@ -356,6 +358,12 @@ impl State {
                 };
                 let channels = Arc::make_mut(channels);
                 let names = Arc::make_mut(&mut server.text_channels);
+                let descriptions = Arc::make_mut(&mut server.descriptions);
+                if let Some(desc) = description.filter(|_| created) {
+                    descriptions.insert(event.id.clone(), desc);
+                } else {
+                    descriptions.remove(&event.id);
+                }
                 if let Some(name) = text_name.filter(|_| created) {
                     names.insert(event.id.clone(), name);
                 } else {
@@ -385,6 +393,7 @@ impl State {
                 id,
                 snapshot::ParsedMember {
                     id: user,
+                    bot,
                     roles,
                     username,
                 },
@@ -422,6 +431,7 @@ impl State {
                 };
                 if (Arc::strong_count(server) > 1 || Arc::strong_count(existing) > 1)
                     && existing.rows.get(&user) == (!left).then_some(&roles)
+                    && existing.bots.get(&user).copied() == bot.filter(|_| !left)
                 {
                     return;
                 }
@@ -429,6 +439,11 @@ impl State {
                     return;
                 };
                 let members = Arc::make_mut(members);
+                if let Some(flag) = bot.filter(|_| !left) {
+                    members.bots.insert(user.clone(), flag);
+                } else {
+                    members.bots.remove(&user);
+                }
                 self.entries -= members.entries;
                 let old = if left {
                     members.rows.remove(&user)

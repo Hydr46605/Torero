@@ -17,6 +17,7 @@ type RoleMap = HashMap<MatadorId, Option<PermissionMask>>;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Members {
     pub(super) rows: MemberMap,
+    pub(super) bots: HashMap<MatadorId, bool>,
     pub(super) entries: usize,
 }
 
@@ -31,6 +32,8 @@ pub struct ServerSnapshot {
     pub(super) rule_count: usize,
     pub(super) channels: Option<Arc<HashSet<MatadorId>>>,
     pub(super) text_channels: Arc<HashMap<MatadorId, String>>,
+    pub(super) descriptions: Arc<HashMap<MatadorId, ChannelDescription>>,
+    role_names: Arc<HashMap<MatadorId, String>>,
     emoji: Option<Arc<HashSet<String>>>,
     roles: Option<Arc<RoleMap>>,
     pub(super) members: Option<Arc<Members>>,
@@ -47,6 +50,35 @@ impl fmt::Debug for ServerSnapshot {
 }
 
 impl ServerSnapshot {
+    pub fn role_name(&self, id: &MatadorId) -> Option<&str> {
+        self.role_names.get(id).map(String::as_str)
+    }
+
+    /// None means Matador omitted the account flag or membership.
+    pub fn member_is_bot(&self, user: &MatadorId) -> Option<bool> {
+        self.members.as_ref()?.bots.get(user).copied()
+    }
+
+    pub fn channel_description(&self, id: &MatadorId) -> Option<&ChannelDescription> {
+        self.descriptions.get(id)
+    }
+
+    /// Unknown is distinct from a channel explicitly reporting no overwrites.
+    pub fn channel_has_overwrites(&self, id: &MatadorId) -> Option<bool> {
+        Some(!self.rules.get(id)?.is_empty())
+    }
+
+    /// Checks only visible channels. Hidden overwrite lists yield None.
+    pub fn role_has_overwrites(&self, id: &MatadorId) -> Option<bool> {
+        self.roles()?.get(id)?;
+        let key = (false, id.clone());
+        let mut found = false;
+        for channel in self.channel_ids()? {
+            found |= self.rules.get(channel)?.contains_key(&key);
+        }
+        Some(found)
+    }
+
     /// A display hint from the server snapshot, never an identifier.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
@@ -138,6 +170,7 @@ struct Server<'a> {
 #[derive(Deserialize)]
 struct Identity<'a> {
     id: MatadorId,
+    bot: Option<bool>,
     #[serde(borrow)]
     username: Option<&'a RawValue>,
 }
@@ -170,6 +203,7 @@ fn emoji_names(raw: &RawValue, server: &ServerId) -> Option<HashSet<String>> {
 #[derive(Deserialize)]
 struct Channel<'a> {
     id: MatadorId,
+    parent_id: Option<MatadorId>,
     server_id: Option<ServerId>,
     name: Option<&'a RawValue>,
     kind: Option<&'a RawValue>,
@@ -177,7 +211,23 @@ struct Channel<'a> {
     overwrites: Option<Vec<&'a RawValue>>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChannelDescription {
+    pub name: String,
+    pub kind: String,
+    pub parent_id: Option<MatadorId>,
+}
+
 impl Channel<'_> {
+    fn description(&self) -> Option<ChannelDescription> {
+        Some(ChannelDescription {
+            name: display_name(self.name?)?,
+            kind: display_name(self.kind?)?,
+            parent_id: self.parent_id.clone(),
+        })
+    }
+
     fn text_name(&self) -> Option<String> {
         if !matches!(self.kind?.get(), "\"text\"" | "\"announcement\"") {
             return None;
@@ -189,8 +239,10 @@ impl Channel<'_> {
 }
 
 #[derive(Deserialize)]
-struct Role {
+struct Role<'a> {
     id: MatadorId,
+    #[serde(borrow)]
+    name: Option<&'a RawValue>,
     position: Option<i64>,
     server_id: Option<ServerId>,
     permissions: Option<PermissionMask>,
@@ -239,13 +291,15 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
     let mut rules = HashMap::new();
     let mut text_channels = HashMap::new();
     let mut positions = HashMap::new();
+    let mut descriptions = HashMap::new();
+    let mut role_names = HashMap::new();
     let channels = server
         .channels
-        .map(|rows| channels(&id, rows, &mut rules, &mut text_channels))
+        .map(|rows| channels(&id, rows, &mut rules, &mut text_channels, &mut descriptions))
         .transpose()?;
     let roles = server
         .roles
-        .map(|rows| roles(&id, rows, &mut positions))
+        .map(|rows| roles(&id, rows, &mut positions, &mut role_names))
         .transpose()?;
     let mut usernames = HashMap::new();
     let members = server
@@ -263,6 +317,8 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         rule_count: rules.values().map(|rules| rules.len()).sum(),
         rules: Arc::new(rules),
         positions: Arc::new(positions),
+        role_names: Arc::new(role_names),
+        descriptions: Arc::new(descriptions),
         channels: channels.map(Arc::new),
         text_channels: Arc::new(text_channels),
         roles: roles.map(Arc::new),
@@ -272,6 +328,7 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
 }
 
 pub(super) struct ChannelChange {
+    pub description: Option<ChannelDescription>,
     pub event: super::ChannelEvent,
     pub rules: Option<Rules>,
     pub text_name: Option<String>,
@@ -280,11 +337,13 @@ pub(super) struct ChannelChange {
 pub(super) fn channel_change(raw: &RawValue) -> Result<ChannelChange> {
     let channel: Channel<'_> = object(raw)?;
     let text_name = channel.text_name();
+    let description = channel.description();
     let server_id = channel
         .server_id
         .ok_or(Error::InvalidInput("missing channel server"))?;
     let rules = channel.overwrites.map(permissions::rules).transpose()?;
     Ok(ChannelChange {
+        description,
         event: super::ChannelEvent {
             server_id,
             id: channel.id,
@@ -299,11 +358,15 @@ fn channels(
     rows: Vec<&RawValue>,
     rules: &mut HashMap<MatadorId, Arc<Rules>>,
     names: &mut HashMap<MatadorId, String>,
+    descriptions: &mut HashMap<MatadorId, ChannelDescription>,
 ) -> Result<HashSet<MatadorId>> {
     let mut ids = HashSet::new();
     for raw in rows {
         let row = object::<Channel<'_>>(raw)?;
         check_scope(server, row.server_id.as_ref())?;
+        if let Some(desc) = row.description() {
+            descriptions.insert(row.id.clone(), desc);
+        }
         if let Some(name) = row.text_name() {
             names.insert(row.id.clone(), name);
         }
@@ -321,11 +384,15 @@ fn roles(
     server: &ServerId,
     rows: Vec<&RawValue>,
     positions: &mut HashMap<MatadorId, i64>,
+    names: &mut HashMap<MatadorId, String>,
 ) -> Result<HashMap<MatadorId, Option<PermissionMask>>> {
     let mut roles = HashMap::new();
     for raw in rows {
         let role: Role = object(raw)?;
         check_scope(server, role.server_id.as_ref())?;
+        if let Some(name) = role.name.and_then(display_name) {
+            names.insert(role.id.clone(), name);
+        }
         if let Some(position) = role.position {
             positions.insert(role.id.clone(), position);
         }
@@ -338,6 +405,7 @@ fn roles(
 
 pub(super) struct ParsedMember {
     pub id: MatadorId,
+    pub bot: Option<bool>,
     pub roles: Option<Vec<MatadorId>>,
     pub username: Option<String>,
 }
@@ -360,6 +428,7 @@ pub(super) fn parse_member(server: &ServerId, raw: &RawValue) -> Result<ParsedMe
     }
     Ok(ParsedMember {
         id: user,
+        bot: identity.bot,
         roles: member.roles,
         username: identity.username.and_then(display_name),
     })
@@ -374,9 +443,13 @@ fn members(
     for raw in rows {
         let ParsedMember {
             id: user,
+            bot,
             roles,
             username,
         } = parse_member(server, raw)?;
+        if let Some(flag) = bot {
+            members.bots.insert(user.clone(), flag);
+        }
         if let Some(name) = username {
             usernames.insert(user.clone(), name);
         }

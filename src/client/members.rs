@@ -11,7 +11,9 @@ impl Server<'_> {
     pub async fn create_role(&self, name: &str, permissions: PermissionMask) -> Result<MatadorId> {
         let path = format!("/servers/{}/roles", self.id);
         let body = json!({"name":checked_name(name)?, "permissions":permissions});
-        let spec = RequestSpec::new(Method::POST, "/servers/{server}/roles", path).json(&body)?;
+        let spec = RequestSpec::new(Method::POST, "/servers/{server}/roles", path)
+            .private_once()
+            .json(&body)?;
         Ok(self.client.decode::<Created>(spec).await?.id())
     }
 
@@ -94,7 +96,7 @@ impl Member<'_> {
         let route = "/servers/{server}/members/{person}/roles/{role}";
         self.server
             .client
-            .execute(RequestSpec::new(method, route, path))
+            .execute(RequestSpec::new(method, route, path).private_once())
             .await
     }
 

@@ -24,6 +24,41 @@ fn seed(cache: &ServerCache) {
 }
 
 #[test]
+fn snapshot_distinguishes_explicit_flags_and_overwrites_from_missing_data() {
+    let cache = ServerCache::default();
+    let id = ServerId::parse("1").unwrap();
+    let role = MatadorId::parse("3").unwrap();
+    let person = MatadorId::parse("4").unwrap();
+    let channel = MatadorId::parse("5").unwrap();
+    deliver(
+        &cache,
+        "READY",
+        json!({"servers":[{"id":"1","roles":[{"id":"3","name":"Chess"}],
+        "members":[{"user":{"id":"4","bot":false},"roles":[]}],"channels":[{"id":"5","name":"club","kind":"voice",
+        "parent_id":"9","overwrites":[{"member":false,"target":"3","allow":"0","deny":"1024"}]}]}]}),
+    );
+    let first = cache.server(&id).unwrap();
+    assert_eq!(first.member_is_bot(&person), Some(false));
+    assert_eq!(first.role_name(&role), Some("Chess"));
+    assert_eq!(first.channel_description(&channel).unwrap().kind, "voice");
+    assert_eq!(first.role_has_overwrites(&role), Some(true));
+    deliver(
+        &cache,
+        "MEMBER_UPDATE",
+        json!({"server_id":"1","member":{"user":{"id":"4"},"roles":[]}}),
+    );
+    deliver(
+        &cache,
+        "CHANNEL_CREATE",
+        json!({"server_id":"1","id":"6","name":"hidden","kind":"text"}),
+    );
+    let next = cache.server(&id).unwrap();
+    assert_eq!(next.member_is_bot(&person), None);
+    assert_eq!(next.role_has_overwrites(&role), None);
+    assert_eq!(first.member_is_bot(&person), Some(false));
+}
+
+#[test]
 fn member_names_are_scoped_and_captured_before_leave_evicts_them() {
     let cache = ServerCache::with_limit(4);
     deliver(

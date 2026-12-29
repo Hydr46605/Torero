@@ -13,7 +13,7 @@ pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
 pub use options::{InteractionOptionValue, InteractionOptions};
 pub use permissions::{ChannelBits, InteractionRoles, PermissionGap, RoleEvidence};
 pub use ready::ReadyEvent;
-pub use snapshot::ServerSnapshot;
+pub use snapshot::{ChannelDescription, ServerSnapshot};
 
 use std::borrow::Cow;
 

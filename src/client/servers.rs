@@ -22,8 +22,9 @@ impl Server<'_> {
     pub async fn create_channel(&self, name: &str, kind: ChannelKind) -> Result<MatadorId> {
         let path = format!("/servers/{}/channels", self.id);
         let body = json!({"name":checked_name(name)?, "kind":kind});
-        let request =
-            RequestSpec::new(Method::POST, "/servers/{server}/channels", path).json(&body)?;
+        let request = RequestSpec::new(Method::POST, "/servers/{server}/channels", path)
+            .private_once()
+            .json(&body)?;
         Ok(self.client.decode::<Created>(request).await?.id())
     }
 
