@@ -5,6 +5,7 @@ mod conversations;
 mod delivery;
 mod direct;
 mod files;
+mod inspection;
 mod integrations;
 mod members;
 mod messages;

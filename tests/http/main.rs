@@ -3,6 +3,7 @@ mod contract;
 mod delivery;
 mod fixtures;
 mod followups;
+mod inspection;
 mod profile;
 mod rate_limits;
 mod resources;

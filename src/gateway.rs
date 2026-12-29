@@ -38,6 +38,7 @@ pub struct Gateway {
     base_url: Url,
     token: Arc<BotToken>,
     shard: Option<GatewayShard>,
+    snapshots: bool,
 }
 
 struct SessionOutcome {
@@ -72,7 +73,15 @@ impl Gateway {
             base_url,
             token,
             shard: None,
+            snapshots: false,
         }
+    }
+
+    #[must_use]
+    /// Retain visible role masks, member roles and channel IDs for each READY.
+    pub fn with_server_snapshots(mut self) -> Self {
+        self.snapshots = true;
+        self
     }
 
     #[must_use]
@@ -140,6 +149,7 @@ impl Gateway {
             }
         };
         let mut state = GatewayReadState::new();
+        state.snapshots = self.snapshots;
         let result = read_messages(&mut socket, on_event, &mut state).await;
         let readiness = if state.is_ready() {
             GatewaySessionReadiness::Ready
@@ -255,7 +265,7 @@ where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
     EventFuture: Future<Output = ()>,
 {
-    let event = session_event(text)?;
+    let event = session_event(text, state.snapshots)?;
     if matches!(event, GatewayEvent::Ready(_)) {
         state.mark_ready();
     }

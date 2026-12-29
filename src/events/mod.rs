@@ -3,11 +3,13 @@ mod interaction;
 mod options;
 mod ready;
 mod server_lifecycle;
+mod snapshot;
 
 pub use activity::{ChannelEvent, MemberEvent, MessageKey, ReactionEvent, TypingEvent, VoiceEvent};
 pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
 pub use options::{InteractionOptionValue, InteractionOptions};
 pub use ready::ReadyEvent;
+pub use snapshot::ServerSnapshot;
 
 use std::borrow::Cow;
 
@@ -59,7 +61,12 @@ pub const MAX_INTERACTION_BYTES: usize = 256 * 1024;
 /// Decode a JSON object. Unknown event names need no owned JSON tree.
 pub fn parse_gateway_event(text: &str) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
-    decode(&frame)
+    decode(&frame, false)
+}
+
+/// Like [`parse_gateway_event`], but retain visible role, member and channel IDs on READY.
+pub fn parse_with_snapshots(text: &str) -> Result<GatewayEvent> {
+    decode(&envelope(text)?, true)
 }
 
 fn envelope(text: &str) -> Result<Envelope<'_>> {
@@ -70,9 +77,9 @@ fn envelope(text: &str) -> Result<Envelope<'_>> {
     Ok(serde_json::from_str(text)?)
 }
 
-pub(super) fn session_event(text: &str) -> Result<GatewayEvent> {
+pub(super) fn session_event(text: &str, snapshots: bool) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
-    match decode(&frame) {
+    match decode(&frame, snapshots) {
         Err(error) if frame.t == "INTERACTION" => {
             tracing::warn!(%error, "discarding malformed interaction");
             Ok(GatewayEvent::Ignored)
@@ -81,13 +88,13 @@ pub(super) fn session_event(text: &str) -> Result<GatewayEvent> {
     }
 }
 
-fn decode(frame: &Envelope<'_>) -> Result<GatewayEvent> {
+fn decode(frame: &Envelope<'_>, snapshots: bool) -> Result<GatewayEvent> {
     let text = frame.d.map_or("null", RawValue::get);
     if matches!(frame.t.as_ref(), "INTERACTION" | "READY") && !text.starts_with('{') {
         return Err(crate::Error::InvalidInput("missing gateway payload object"));
     }
     match frame.t.as_ref() {
-        "READY" => ready::parse_ready_event(text).map(GatewayEvent::Ready),
+        "READY" => ready::parse_ready_event(text, snapshots).map(GatewayEvent::Ready),
         "SERVER_CREATE" => server_lifecycle_event(text, GatewayEvent::ServerCreated),
         "SERVER_UPDATE" => server_lifecycle_event(text, GatewayEvent::ServerUpdated),
         "SERVER_DELETE" => server_lifecycle_event(text, GatewayEvent::ServerDeleted),

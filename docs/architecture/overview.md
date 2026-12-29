@@ -19,6 +19,9 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Manage channel permissions | `Target`, `Overwrite`, `Channel::set_overwrite` |
 | Start from a post or a new message, join, rename or leave | `Channel::start_thread`, `Client::thread` |
 | Manage roles, moderate membership or schedule events | `Server`, `Member`, `ScheduledEvent` |
+| Read an audit log, installed apps, bans, reports or filters | `Server::{audit_log, apps, bans, reports, filters}` with a caller-selected JSON projection |
+| Close a report or inspect available commands | `Server::close_report`, `Channel::commands` |
+| Inspect role membership at connection time | `Gateway::with_server_snapshots`, `ReadyEvent::server` |
 | Read and edit the bot account | `Client::profile`, `update_profile`, `upload_avatar` |
 | Search, forward, follow announcements or vote | `Channel::search`, `forward`, `follow_into`, `vote`, `Poll` |
 | Open or leave a group conversation | `Client::open_dm`, `Client::dm` |
@@ -101,7 +104,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.1`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.2`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 
@@ -109,6 +112,8 @@ the unpacked directory as a path dependency for offline testing.
 
 | Operation | Basis | Verification in Torero |
 | --- | --- | --- |
+| Optional READY membership and role bits | [Community cache](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/cache.py), [permission names](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/permissions.py) | Synthetic frames and loopback reconnect. Not effective permissions. |
+| Server inspection, report closure and channel commands | [Community bot routes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/api.py) | Mocked paths, status handling and redaction. Response schemas and live access are unconfirmed. |
 | Bot identity, gateway, commands, answers, cards and channel messages | [Matador developer guide](https://matador.chat/developers/docs) and [Quesadilla's field notes](https://github.com/Hydr46605/Quesadilla/blob/v1.1.0/docs/matador.md) | HTTP fixtures and loopback gateway |
 | Message pagination, reply targets, reactions, pins and typing | [Bjarnos bot API groups](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L71-L255) | Request paths, escaping, queries and bodies |
 | Channels, threads, uploads, membership, roles, events, polls, DMs, invites, hooks and single-command creation | [Community bot API](https://github.com/Bjarnos/matador-chat/blob/e858364189c07608d36d9e9f3ce62d0377b35e22/matador/api.py) | Mock requests and responses. Creation helpers accept a decimal string ID or an object with `id`. Lists expect arrays. |

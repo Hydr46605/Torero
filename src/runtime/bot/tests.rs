@@ -106,6 +106,36 @@ async fn stalled_observer_cannot_block_a_command_or_receive_its_token() {
 }
 
 #[tokio::test]
+async fn opt_in_snapshots_are_replaced_after_reconnection() {
+    let (bot, http, listener) = fixture(Router::new()).await;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let bot = bot.with_server_snapshots().with_events(tx);
+    let scenario = async {
+        for permissions in ["32", "0"] {
+            let mut socket = connected(&listener).await;
+            let frame = json!({"t":"READY","d":{"servers":[{"id":"1",
+                "roles":[{"id":"3","permissions":permissions}],
+                "members":[{"user":{"id":"2"},"roles":["3"]}]}]}});
+            socket.send(Message::text(frame.to_string())).await.unwrap();
+            let Some(GatewayEvent::Ready(ready)) = rx.recv().await else {
+                panic!()
+            };
+            let snapshot = ready.server(&ServerId::parse("1").unwrap()).unwrap();
+            assert_eq!(
+                snapshot.listed_role_bits(&MatadorId::parse("2").unwrap()),
+                Some(PermissionMask::parse(permissions).unwrap())
+            );
+            socket.close(None).await.unwrap();
+        }
+    };
+    timeout(Duration::from_secs(8), bot.run_until(scenario))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(http.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn probe_only_reads_identity_and_closes_on_ready() {
     let (bot, http, listener) = fixture(Router::new()).await;
     Mock::given(method("GET"))

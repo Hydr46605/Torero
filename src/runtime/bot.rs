@@ -48,6 +48,13 @@ impl Bot {
     }
 
     #[must_use]
+    /// Include server snapshots in observed READY events. No live cache is maintained.
+    pub fn with_server_snapshots(mut self) -> Self {
+        self.gateway = self.gateway.with_server_snapshots();
+        self
+    }
+
+    #[must_use]
     pub fn with_shard(mut self, shard: GatewayShard) -> Self {
         self.gateway = self.gateway.with_shard(shard);
         self

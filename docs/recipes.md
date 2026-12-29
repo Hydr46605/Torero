@@ -101,6 +101,47 @@ async fn run(bot: Bot) -> Result<()> {
 }
 ```
 
+## Inspect a server snapshot
+
+Call `gateway.with_server_snapshots()` before `listen`, or use
+`bot.with_server_snapshots().with_events(events)`. Each `READY` describes
+one shard at one instant. Replace any previous snapshot on reconnect.
+Without this option Torero skips the member, role and channel lists.
+
+```rust
+use torero::events::ReadyEvent;
+use torero::prelude::*;
+
+fn listed_voice_roles(ready: &ReadyEvent, server: &ServerId, user: &MatadorId) -> Option<bool> {
+    let bits = ready.server(server)?.listed_role_bits(user)?;
+    Some(bits.contains(PermissionMask::CONNECT | PermissionMask::SPEAK))
+}
+```
+
+`None` means unknown, for example if the portal hides membership. `Some(false)`
+means the listed roles lack at least one bit. Neither result tells you whether
+Matador will let the person speak. A snapshot does not resolve ownership,
+channel overwrites, role order or later changes. Never authorize moderation
+from this check.
+
+## Inspect a server report
+
+Select the response type at the call site. The community client documents
+these paths but not a stable response schema. Prefer a small `Deserialize`
+projection over retaining full reports, and never log the payload.
+
+```rust,no_run
+use serde::de::DeserializeOwned;
+use torero::prelude::*;
+
+async fn read_reports<T: DeserializeOwned>(client: &Client, server: &ServerId) -> Result<T> {
+    client.server(server).reports().await
+}
+```
+
+Reading reports never closes one. `close_report` changes server state and
+requires a separate, authorized action.
+
 ## Interactive replies
 
 ```rust

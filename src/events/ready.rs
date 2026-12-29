@@ -1,18 +1,35 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Deserialize;
 
+use super::snapshot::{self, ServerSnapshot};
 use crate::error::Result;
 use crate::ids::{MatadorId, ServerId};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ReadyEvent {
     server_ids: HashSet<ServerId>,
     bot: Option<MatadorId>,
     dms: HashSet<MatadorId>,
+    snapshots: Option<Arc<HashMap<ServerId, ServerSnapshot>>>,
+}
+
+impl std::fmt::Debug for ReadyEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadyEvent")
+            .field("servers", &self.server_ids.len())
+            .field("dms", &self.dms.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl ReadyEvent {
+    /// Absent unless requested. Never use a point-in-time observation as permission to act.
+    pub fn server(&self, id: &ServerId) -> Option<&ServerSnapshot> {
+        self.snapshots.as_ref()?.get(id)
+    }
+
     pub fn bot_id(&self) -> Option<&MatadorId> {
         self.bot.as_ref()
     }
@@ -47,7 +64,7 @@ struct ReadyServerWire {
     id: ServerId,
 }
 
-pub(crate) fn parse_ready_event(text: &str) -> Result<ReadyEvent> {
+pub(crate) fn parse_ready_event(text: &str, snapshots: bool) -> Result<ReadyEvent> {
     let payload: ReadyWire = serde_json::from_str(text)?;
     let server_ids = payload
         .servers
@@ -62,6 +79,9 @@ pub(crate) fn parse_ready_event(text: &str) -> Result<ReadyEvent> {
         .map(|dm| dm.id)
         .collect();
     Ok(ReadyEvent {
+        snapshots: snapshots
+            .then(|| snapshot::parse(text).map(Arc::new))
+            .transpose()?,
         server_ids,
         bot,
         dms,

@@ -9,6 +9,7 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_CONSECUTIVE_FAILURES: u32 = 10;
 
 pub(crate) struct GatewayReadState {
+    pub(crate) snapshots: bool,
     ready: bool,
     waiting_for_pong: bool,
     ready_deadline: tokio::time::Instant,
@@ -17,6 +18,7 @@ pub(crate) struct GatewayReadState {
 impl GatewayReadState {
     pub(crate) fn new() -> Self {
         Self {
+            snapshots: false,
             ready: false,
             waiting_for_pong: false,
             ready_deadline: tokio::time::Instant::now() + READY_TIMEOUT,

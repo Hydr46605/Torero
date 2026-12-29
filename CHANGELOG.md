@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.0] - 2026-12-29
+
+### Inspect a server without keeping a global cache
+
+- Opt into `with_server_snapshots` on a gateway or bot to inspect visible
+  channels, member roles and permission masks on `READY`. The default stays
+  ID-only. Snapshot debug output contains counts, not member details.
+- Combine 26 named `PermissionMask` bits and preserve unknown bits. These
+  names come from community observations, not a complete authorization model.
+- Read audit logs, apps, bans, reports, filters and channel commands into a
+  caller-selected type. Close a report explicitly. These requests make one
+  attempt and omit server text from errors.
+
+See the [snapshot recipe](https://github.com/Hydr46605/Torero/blob/v1.2.0/docs/recipes.md#inspect-a-server-snapshot).
+New contracts were tested locally, not against a production server.
+
 ## [1.1.0] - 2026-12-28
 
 ### Add one command without replacing the catalog

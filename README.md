@@ -28,7 +28,7 @@ portal, never a personal session.
 In a Rust binary project, run:
 
 ```sh
-cargo add torero@1.1
+cargo add torero@1.2
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -81,6 +81,7 @@ If a create request times out, check the server before running it again.
 | Post a poll or start a thread | [Channel recipes][polls] |
 | Run events, assign roles or manage DMs | [Resource scopes][coverage] |
 | Observe messages alongside commands | [Subscribe to events][events] |
+| Inspect visible member roles and permission bits | [Read a server snapshot][snapshots] |
 | Switch the bot's picture | [Avatar example][avatar] |
 
 ## Runtime and transport
@@ -122,5 +123,6 @@ The [artwork has separate terms](https://github.com/Hydr46605/Torero/blob/main/a
 [polls]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#post-a-poll
 [coverage]: https://github.com/Hydr46605/Torero/blob/main/docs/architecture/overview.md
 [events]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#observe-events-alongside-commands
+[snapshots]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#inspect-a-server-snapshot
 [avatar]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#change-the-bot-avatar
 [security]: https://github.com/Hydr46605/Torero/blob/main/SECURITY.md
