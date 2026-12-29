@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0] - 2026-12-29
+
+### Control calls and play a sequence with one connection
+
+- Combine preflighted clips with `OpusClip::playlist`. The clips share
+  encoded packets and use one RTP timeline, join and seat-scoped leave.
+  Repetitions count toward the ten-minute and 25 MB limits.
+- Set the bot's mute, deaf and raised-hand flags. Request a participant
+  move or speaker change. Signaling works without the media feature.
+
+See [voice controls](https://github.com/Hydr46605/Torero/blob/v1.8.0/docs/voice.md#call-controls).
+Playback is send-only. Tests use mock signaling and a local WebRTC peer.
+
 ## [1.7.0] - 2026-12-29
 
 ### Manage webhooks and read Home

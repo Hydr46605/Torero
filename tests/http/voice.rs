@@ -1,8 +1,62 @@
 use serde_json::json;
+use torero::voice::{Seat, VoicePatch};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::fixtures::{contract_client, matador_id};
+
+#[tokio::test]
+async fn update_call_omits_unspecified_flags_and_scopes_moderation() {
+    let http = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/voice"))
+        .and(body_json(json!({"mute":false,"hand":true})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "user_id":"2","channel_id":"3","seat":17,"mute":false,"hand":true
+        })))
+        .expect(1)
+        .mount(&http)
+        .await;
+    for body in [json!({"channel_id":"4"}), json!({"speaker":false})] {
+        Mock::given(method("PATCH"))
+            .and(path("/api/v1/channels/3/voice/2"))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&http)
+            .await;
+    }
+    let client = contract_client(&http);
+    let voice = client.voice();
+    let channel = matador_id("3");
+    let person = matador_id("2");
+    assert!(voice.update(&VoicePatch::default()).await.is_err());
+    assert!(
+        voice
+            .move_member(&channel, &person, &channel)
+            .await
+            .is_err()
+    );
+    assert!(http.received_requests().await.unwrap().is_empty());
+    let state = voice
+        .update(&VoicePatch {
+            mute: Some(false),
+            hand: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.seat, Seat(17));
+    assert_eq!(
+        (state.mute, state.hand, state.deaf),
+        (Some(false), Some(true), None)
+    );
+    voice
+        .move_member(&channel, &person, &matador_id("4"))
+        .await
+        .unwrap();
+    voice.set_speaker(&channel, &person, false).await.unwrap();
+}
 
 #[tokio::test]
 async fn signaling_is_available_without_the_media_stack() {

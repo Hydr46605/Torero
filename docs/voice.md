@@ -53,6 +53,33 @@ To run the example against Matador, set `MATADOR_TOKEN` and pass
 `intro.ogg --play CHANNEL_ID LOCAL_IP` after `--`. This makes a real call.
 Only use a channel where participants expect the bot.
 
+## Play several clips
+
+Build `OpusClip::playlist(&[intro, announcement])?` before joining. Pass the
+result to `play` like any other clip. Torero reuses the encoded packets and
+keeps a single timeline. It does not crossfade or trim encoder padding.
+Repeated packets count again toward the ten-minute and 25 MB limits.
+
+## Call controls
+
+No media feature is needed to update the bot's own voice flags.
+
+```rust,no_run
+use torero::prelude::*;
+use torero::voice::VoicePatch;
+
+async fn mute(client: &Client) -> Result<()> {
+    let patch = VoicePatch { mute: Some(true), ..Default::default() };
+    client.voice().update(&patch).await?;
+    Ok(())
+}
+```
+
+Serialize updates with call changes: only leave accepts a seat guard.
+`move_member` and `set_speaker` address a participant in a specific room.
+Check moderator access separately. The [community reference](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L557-L560)
+lists the fields but does not confirm successful moderation by a bot.
+
 ## Operational limits
 
 - `play` advertises the selected host address via SDP. The built-in peer uses

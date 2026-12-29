@@ -15,11 +15,38 @@ pub use clip::OpusClip;
 
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Client;
+use crate::ids::MatadorId;
 
 pub struct Voice<'a>(pub(crate) &'a Client);
+
+/// Only set flags that should change on the current call. This does not send media.
+#[derive(Default, Serialize)]
+pub struct VoicePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mute: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deaf: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand: Option<bool>,
+}
+
+/// State returned after changing the bot's own call. Missing flags are unknown.
+#[derive(Deserialize)]
+#[non_exhaustive]
+pub struct VoiceState {
+    pub user_id: MatadorId,
+    pub channel_id: MatadorId,
+    pub seat: Seat,
+    pub mute: Option<bool>,
+    pub deaf: Option<bool>,
+    pub hand: Option<bool>,
+    pub silenced: Option<bool>,
+    pub deafened: Option<bool>,
+    pub listener: Option<bool>,
+}
 
 /// A call generation. A stale leave request must not end a newer call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

@@ -37,6 +37,19 @@ async fn expect_leave(server: &MockServer) {
 }
 
 #[test]
+fn playlist_checks_duration_and_bytes_before_joining() {
+    let clip = OpusClip::from_ogg(TONE).unwrap();
+    let joined = OpusClip::playlist(&[clip.clone(), clip.clone()]).unwrap();
+    assert_eq!(joined.duration(), clip.duration() * 2);
+    assert!(std::sync::Arc::ptr_eq(&joined.0[clip.0.len()], &clip.0[0]));
+    assert!(OpusClip::playlist(&[]).is_err());
+    assert!(OpusClip::playlist(&vec![clip.clone(); 30_000 / clip.0.len() + 1]).is_err());
+    let frame = std::sync::Arc::<[u8]>::from([0xf8; 1276]);
+    let large = OpusClip(vec![frame; 10_000].into());
+    assert!(OpusClip::playlist(&[large.clone(), large]).is_err());
+}
+
+#[test]
 fn rejects_truncated_or_unrelated_streams_before_signaling() {
     for data in [b"".as_slice(), b"OggS", b"RIFF", &TONE[..TONE.len() - 1]] {
         assert!(OpusClip::from_ogg(data).is_err());
@@ -92,6 +105,7 @@ async fn web_rtc_peer_receives_the_original_opus_frames_in_order() {
     let mut rx = answer_offers(&server).await;
     expect_leave(&server).await;
     let clip = OpusClip::from_ogg(TONE).unwrap();
+    let clip = OpusClip::playlist(&[clip.clone(), clip]).unwrap();
     let expected = clip.0.clone();
     let client = client(&server);
     let id = MatadorId::parse("7").unwrap();
@@ -103,6 +117,7 @@ async fn web_rtc_peer_receives_the_original_opus_frames_in_order() {
             let deadline = Instant::now() + Duration::from_millis(100);
             if let Some(Event::MediaData(data)) = peer.step(deadline).await.unwrap() {
                 assert_eq!(data.data, expected[received]);
+                assert_eq!(data.time.numer(), received as u64 * 960);
                 received += 1;
             }
         }

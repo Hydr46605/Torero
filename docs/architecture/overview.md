@@ -142,7 +142,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.7`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.8`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 
@@ -173,6 +173,6 @@ Torero does not use an end-user credential or assume a bot can perform those edi
 The [community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/bot.py)
 is evidence for individual contracts, not an official list of bot rights.
 Torero does not resolve effective permissions or recover events missed by Matador.
-Other gaps include timeout semantics, Home writes and additional voice controls.
+Other gaps include timeout semantics, Home writes and video.
 Voice playback is send-only. The SDK exposes native polls and scheduled
 events; it does not run a second voting or scheduling system.
