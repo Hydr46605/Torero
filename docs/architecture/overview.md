@@ -26,6 +26,7 @@ managing replies. `Bot` combines the two for interaction-based applications.
 | Read an audit log, installed apps, bans, reports or filters | `Server::{audit_log, apps, bans, reports, filters}` with a caller-selected JSON projection |
 | Close a report or inspect available commands | `Server::close_report`, `Channel::commands` |
 | Inspect role membership at connection time | `Gateway::with_server_snapshots`, `ReadyEvent::server` |
+| Read the latest observed server state | `Bot::with_server_cache` or `Gateway::with_server_cache`, then `ServerCache::server` |
 | Read and edit the bot account | `Client::profile`, `update_profile`, `upload_avatar` |
 | Search, forward, follow announcements or vote | `Channel::search`, `forward`, `follow_into`, `vote`, `Poll` |
 | Open or leave a group conversation | `Client::open_dm`, `Client::dm` |
@@ -55,9 +56,37 @@ Unknown names and incomplete activity projections become `Ignored`. `Gateway`
 skips those frames. `Bot::with_events` drops new observations on overflow;
 `Bot::with_required_events` stops on the first failed send. `Gateway::listen`
 backpressures the socket. None provides durable delivery or replay.
-`with_activity_filter` skips unwanted activity before decoding its payload.
-Bots without an observer do this automatically. Portal switches still
-determine which data reaches the process.
+`with_activity_filter` skips unwanted observer payloads. Bots without
+an observer do this automatically. Portal switches determine what reaches
+the process. Cache updates happen before observer filtering.
+
+## Server cache
+
+`ServerCache` is optional, in memory and scoped to one active listener.
+It stores server and channel IDs, role masks, member IDs and their listed
+roles. It does not store names, messages, tokens or DM contents.
+
+| Input | Effect |
+| --- | --- |
+| `READY` | Replace the entire directory. A new connection starts with no readable state. |
+| `SERVER_CREATE` / `SERVER_DELETE` | Replace one server or remove it. Later member and channel events cannot recreate it. |
+| `SERVER_UPDATE` | Replace role and channel lists. An omitted or empty member list preserves the prior members. A nonempty list replaces them. |
+| Member join, update or leave | Replace or remove one visible member. A missing role list clears the previous assignment to unknown. |
+| Channel create or delete | Add or remove a visible channel ID. |
+| Disconnect, cancellation or terminal listener error | Clear the directory. Already returned snapshots remain independent. |
+
+Individual changes cannot turn a hidden list into a complete list. The
+cache follows the [community client's event shapes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/cache.py#L58-L107).
+If a relevant change is malformed or contradictory, reads return `None`
+until another valid `READY`. The snapshot option still rejects malformed
+detailed `READY` frames. Unknown event names have no effect.
+
+Each server, member, role, channel and member-role assignment counts as
+one entry. The default cap is 100,000 retained entries. Crossing it clears
+the whole directory rather than silently evicting one server. Temporary
+decoding allocations and snapshots retained by callers are outside the
+budget. Reads share immutable data; a later write may copy a retained
+collection. Release snapshots promptly.
 
 ## Boundaries
 
@@ -113,7 +142,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.3`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.4`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 
@@ -140,7 +169,7 @@ Torero does not use an end-user credential or assume a bot can perform those edi
 
 The [community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/bot.py)
 is evidence for individual contracts, not an official list of bot rights.
-Torero does not yet resolve effective permissions or maintain a live directory.
+Torero does not resolve effective permissions or recover events missed by Matador.
 Other gaps include role and channel reordering, editing member settings,
 filter replacement, webhook management, Home posts and additional voice controls.
 Voice playback is send-only. The SDK exposes native polls and scheduled

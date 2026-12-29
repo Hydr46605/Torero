@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::{Bytes, Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 
 use crate::error::{Error, Result};
-use crate::events::{GatewayEvent, session_event};
+use crate::events::{GatewayEvent, ServerCache, session_event};
 use crate::gateway_shard::GatewayShard;
 use crate::gateway_state::{
     GatewayReadState, GatewaySessionReadiness, READ_TIMEOUT, READY_TIMEOUT, ReconnectState,
@@ -39,6 +39,7 @@ pub struct Gateway {
     token: Arc<BotToken>,
     shard: Option<GatewayShard>,
     snapshots: bool,
+    cache: Option<ServerCache>,
     activity_filter: Option<fn(&str) -> bool>,
 }
 
@@ -75,11 +76,12 @@ impl Gateway {
             token,
             shard: None,
             snapshots: false,
+            cache: None,
             activity_filter: None,
         }
     }
 
-    /// Filter by wire name before decoding activity. READY and INTERACTION
+    /// Filter delivery by wire name after any cache update. READY and INTERACTION
     /// always pass through. This does not change the bot's portal permissions.
     #[must_use]
     pub fn with_activity_filter(mut self, accept: fn(&str) -> bool) -> Self {
@@ -87,8 +89,16 @@ impl Gateway {
         self
     }
 
+    /// Maintain this shard's cache before filtering events. Use a fresh cache per listener.
+    /// Disconnect and cancellation invalidate the cache. `probe_ready` never populates it.
     #[must_use]
+    pub fn with_server_cache(mut self, cache: ServerCache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
     /// Retain visible role masks, member roles and channel IDs for each READY.
+    #[must_use]
     pub fn with_server_snapshots(mut self) -> Self {
         self.snapshots = true;
         self
@@ -139,9 +149,13 @@ impl Gateway {
         HandleEvent: FnMut(GatewayEvent) -> EventFuture,
         EventFuture: Future<Output = Result<()>>,
     {
+        let session = self.cache.as_ref().map(ServerCache::attach).transpose()?;
         let mut reconnect = ReconnectState::new();
         loop {
             let outcome = self.receive_events(&mut on_event).await;
+            if let Some(session) = &session {
+                session.disconnected();
+            }
             let result = match outcome.result {
                 Err(error) if is_permanent_failure(&error) => return Err(error),
                 result => result,
@@ -171,6 +185,7 @@ impl Gateway {
         };
         let mut state = GatewayReadState::new();
         state.snapshots = self.snapshots;
+        state.cache = self.cache.clone();
         state.activity_filter = self.activity_filter;
         let result = read_messages(&mut socket, on_event, &mut state).await;
         let readiness = if state.is_ready() {
@@ -287,7 +302,12 @@ where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
     EventFuture: Future<Output = Result<()>>,
 {
-    let event = session_event(text, state.snapshots, state.activity_filter)?;
+    let event = session_event(
+        text,
+        state.snapshots,
+        state.activity_filter,
+        state.cache.as_ref(),
+    )?;
     if matches!(event, GatewayEvent::Ready(_)) {
         state.mark_ready();
     }

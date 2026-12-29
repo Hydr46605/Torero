@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::error::{Error, Result};
+use crate::events::ServerCache;
 
 const INITIAL_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(60);
@@ -10,6 +11,7 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 10;
 
 pub(crate) struct GatewayReadState {
     pub(crate) snapshots: bool,
+    pub(crate) cache: Option<ServerCache>,
     pub(crate) activity_filter: Option<fn(&str) -> bool>,
     ready: bool,
     waiting_for_pong: bool,
@@ -20,6 +22,7 @@ impl GatewayReadState {
     pub(crate) fn new() -> Self {
         Self {
             snapshots: false,
+            cache: None,
             activity_filter: None,
             ready: false,
             waiting_for_pong: false,

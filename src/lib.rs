@@ -73,6 +73,7 @@ pub mod voice;
 pub use client::Client;
 pub use commands::{Command, Scope};
 pub use error::{Error, Result};
+pub use events::{CacheStatus, ServerCache};
 pub use gateway::Gateway;
 pub use gateway_shard::GatewayShard;
 pub use interactions::Reply;
@@ -103,6 +104,7 @@ pub mod prelude {
     #[cfg(feature = "runtime")]
     pub use crate::{Bot, Context, Router};
     pub use crate::{
-        BotToken, Client, Command, Error, Gateway, GatewayShard, Reply, Result, Scope,
+        BotToken, CacheStatus, Client, Command, Error, Gateway, GatewayShard, Reply, Result, Scope,
+        ServerCache,
     };
 }

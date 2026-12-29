@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.4.0] - 2026-12-29
+
+### Track server changes between reconnects
+
+- Attach a `ServerCache` to `Bot` or `Gateway` to track visible channels,
+  role masks and member assignments. There is no cache by default.
+- Apply changes before observer filtering and queue delivery. Rebuild on
+  `READY` and clear on disconnect, cancellation or listener failure.
+- Set an entry budget per shard. Inconsistent data or an exceeded budget
+  makes the cache unavailable rather than exposing a partial directory.
+- Reject conflicting server IDs in detailed snapshot rows. Cached roles
+  remain observations, not proof of effective permissions.
+
+See the [member count example](https://github.com/Hydr46605/Torero/blob/v1.4.0/docs/recipes.md#track-visible-members)
+and [recovery rules](https://github.com/Hydr46605/Torero/blob/v1.4.0/docs/architecture/overview.md#server-cache).
+Tested with synthetic frames and loopback WebSockets, not a live Matador bot.
+
 ## [1.3.0] - 2026-12-29
 
 ### Choose how to handle gateway load

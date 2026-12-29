@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -12,7 +12,7 @@ pub struct ReadyEvent {
     server_ids: HashSet<ServerId>,
     bot: Option<MatadorId>,
     dms: HashSet<MatadorId>,
-    snapshots: Option<Arc<HashMap<ServerId, ServerSnapshot>>>,
+    pub(super) snapshots: Option<Arc<snapshot::Servers>>,
 }
 
 impl std::fmt::Debug for ReadyEvent {
@@ -27,7 +27,7 @@ impl std::fmt::Debug for ReadyEvent {
 impl ReadyEvent {
     /// Absent unless requested. Never use a point-in-time observation as permission to act.
     pub fn server(&self, id: &ServerId) -> Option<&ServerSnapshot> {
-        self.snapshots.as_ref()?.get(id)
+        self.snapshots.as_ref()?.get(id).map(Arc::as_ref)
     }
 
     pub fn bot_id(&self) -> Option<&MatadorId> {

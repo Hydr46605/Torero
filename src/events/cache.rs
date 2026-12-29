@@ -1,0 +1,288 @@
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+use super::snapshot::{self, Servers};
+use super::{ChannelEvent, ReadyEvent, ServerSnapshot, server_lifecycle};
+use crate::ids::{MatadorId, ServerId};
+use crate::{Error, Result};
+
+#[cfg(test)]
+mod tests;
+
+/// Availability of one gateway's observations. Only `Ready` permits reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CacheStatus {
+    /// No active session has delivered READY.
+    #[default]
+    Disconnected,
+    /// A READY and subsequent changes were applied. Some fields may be hidden.
+    Ready,
+    /// A relevant payload could not be reconciled. Wait for a new READY.
+    Invalid,
+    /// Retaining this directory would exceed the configured entry budget.
+    LimitExceeded,
+}
+
+/// A shared read handle for one shard. Clones observe the same session.
+/// The default limit is 100,000 entries. Never authorize actions from cache data.
+#[derive(Clone)]
+pub struct ServerCache {
+    state: Arc<Mutex<State>>,
+    limit: usize,
+}
+
+#[derive(Default)]
+struct State {
+    attached: bool,
+    status: CacheStatus,
+    servers: Servers,
+    entries: usize,
+}
+
+impl Default for ServerCache {
+    fn default() -> Self {
+        Self::with_limit(100_000)
+    }
+}
+
+impl std::fmt::Debug for ServerCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (status, servers, entries) = {
+            let state = self.lock();
+            (state.status, state.servers.len(), state.entries)
+        };
+        f.debug_struct("ServerCache")
+            .field("status", &status)
+            .field("servers", &servers)
+            .field("entries", &entries)
+            .field("limit", &self.limit)
+            .finish()
+    }
+}
+
+impl ServerCache {
+    /// Count each server, channel, role, member and member-role assignment once.
+    /// The cap applies to retained entries, not temporary frames or caller-held snapshots.
+    pub fn with_limit(limit: usize) -> Self {
+        Self {
+            state: Arc::default(),
+            limit,
+        }
+    }
+
+    /// Check whether the most recent session still has usable observations.
+    pub fn status(&self) -> CacheStatus {
+        self.lock().status
+    }
+
+    /// Return an immutable view. Read again after a change or disconnect.
+    pub fn server(&self, id: &ServerId) -> Option<Arc<ServerSnapshot>> {
+        self.lock().servers.get(id).cloned()
+    }
+
+    /// `Some([])` means no visible servers. `None` means the directory is unavailable.
+    pub fn server_ids(&self) -> Option<Vec<ServerId>> {
+        let state = self.lock();
+        (state.status == CacheStatus::Ready).then(|| state.servers.keys().cloned().collect())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("server cache lock poisoned")
+    }
+
+    pub(crate) fn attach(&self) -> Result<CacheSession<'_>> {
+        let mut state = self.lock();
+        if state.attached {
+            return Err(Error::GatewayConfiguration(
+                "use a separate server cache per listener".into(),
+            ));
+        }
+        state.attached = true;
+        Ok(CacheSession(self))
+    }
+
+    pub(super) fn ready(&self, text: &str, ready: &ReadyEvent) {
+        let servers = match &ready.snapshots {
+            Some(servers) => servers.as_ref().clone(),
+            None => match snapshot::parse(text) {
+                Ok(servers) => servers,
+                Err(_) => return self.lock().clear(CacheStatus::Invalid),
+            },
+        };
+        let entries = servers.values().map(|server| server.entries()).sum();
+        let mut state = self.lock();
+        if entries > self.limit {
+            state.clear(CacheStatus::LimitExceeded);
+        } else {
+            state.entries = entries;
+            state.servers = servers;
+            state.status = CacheStatus::Ready;
+        }
+    }
+
+    pub(super) fn update(&self, kind: &str, data: Option<&RawValue>) {
+        let Some(change) = Change::decode(kind, data) else {
+            return;
+        };
+        let mut state = self.lock();
+        if state.status != CacheStatus::Ready {
+            return;
+        }
+        let Ok(change) = change else {
+            return state.clear(CacheStatus::Invalid);
+        };
+        state.apply(change);
+        if state.entries > self.limit {
+            state.clear(CacheStatus::LimitExceeded);
+        }
+    }
+}
+
+// Keep the lease across reconnect delays, but never keep the previous session's data.
+pub(crate) struct CacheSession<'a>(&'a ServerCache);
+
+impl CacheSession<'_> {
+    pub(crate) fn disconnected(&self) {
+        self.0.lock().clear(CacheStatus::Disconnected);
+    }
+}
+
+impl Drop for CacheSession<'_> {
+    fn drop(&mut self) {
+        *self.0.lock() = State::default();
+    }
+}
+
+enum Change {
+    Server(ServerId, ServerSnapshot, bool),
+    Delete(ServerId),
+    Channel(ChannelEvent, bool),
+    Member(ServerId, MatadorId, Option<Vec<MatadorId>>, bool),
+}
+
+#[derive(Deserialize)]
+struct Membership<'a> {
+    server_id: ServerId,
+    user_id: Option<MatadorId>,
+    #[serde(borrow)]
+    member: Option<&'a RawValue>,
+}
+
+impl Change {
+    fn decode(kind: &str, data: Option<&RawValue>) -> Option<Result<Self>> {
+        let payload = || data.ok_or(Error::InvalidInput("missing server update"));
+        Some(match kind {
+            "SERVER_CREATE" | "SERVER_UPDATE" | "SERVER_DELETE" => {
+                payload().and_then(|raw| Self::server(kind, raw))
+            }
+            "CHANNEL_CREATE" | "CHANNEL_DELETE" => payload()
+                .and_then(snapshot::object)
+                .map(|event| Self::Channel(event, kind == "CHANNEL_CREATE")),
+            "MEMBER_JOIN" | "MEMBER_UPDATE" | "MEMBER_LEAVE" => {
+                payload().and_then(|raw| Self::member(raw, kind == "MEMBER_LEAVE"))
+            }
+            _ => return None,
+        })
+    }
+
+    fn server(kind: &str, raw: &RawValue) -> Result<Self> {
+        let id = server_lifecycle::parse_server_lifecycle_id(raw.get())
+            .ok_or(Error::InvalidInput("ambiguous server update"))?;
+        if kind == "SERVER_DELETE" {
+            return Ok(Self::Delete(id));
+        }
+        let (_, server) = snapshot::parse_server(raw)?;
+        Ok(Self::Server(id, server, kind == "SERVER_UPDATE"))
+    }
+
+    fn member(raw: &RawValue, left: bool) -> Result<Self> {
+        let event: Membership<'_> = snapshot::object(raw)?;
+        let id = event.server_id;
+        let (user, roles) = match event.member {
+            Some(raw) => {
+                let (user, roles) = snapshot::parse_member(&id, raw)?;
+                if event.user_id.is_some_and(|outer| outer != user) {
+                    return Err(Error::InvalidInput("ambiguous member update"));
+                }
+                (user, roles)
+            }
+            None => (
+                event
+                    .user_id
+                    .ok_or(Error::InvalidInput("missing member ID"))?,
+                None,
+            ),
+        };
+        Ok(Self::Member(id, user, roles, left))
+    }
+}
+
+impl State {
+    fn clear(&mut self, status: CacheStatus) {
+        self.servers = Servers::new();
+        self.entries = 0;
+        self.status = status;
+    }
+
+    fn apply(&mut self, change: Change) {
+        match change {
+            Change::Server(id, mut next, update) => {
+                if let Some(old) = self.servers.remove(&id) {
+                    self.entries -= old.entries();
+                    // Matador sends member changes separately from empty SERVER_UPDATE lists.
+                    if update && next.members().is_none_or(|rows| rows.is_empty()) {
+                        next.members = old.members.clone();
+                    }
+                } else if update {
+                    return;
+                }
+                self.entries += next.entries();
+                self.servers.insert(id, Arc::new(next));
+            }
+            Change::Delete(id) => {
+                if let Some(old) = self.servers.remove(&id) {
+                    self.entries -= old.entries();
+                }
+            }
+            Change::Channel(event, created) => {
+                let Some(server) = self.servers.get_mut(&event.server_id) else {
+                    return;
+                };
+                let Some(channels) = &mut Arc::make_mut(server).channels else {
+                    return;
+                };
+                if created {
+                    self.entries += usize::from(channels.insert(event.id));
+                } else {
+                    self.entries -= usize::from(channels.remove(&event.id));
+                    if channels.capacity() > 4 * channels.len().max(16) {
+                        channels.shrink_to_fit();
+                    }
+                }
+            }
+            Change::Member(id, user, roles, left) => {
+                let Some(server) = self.servers.get_mut(&id) else {
+                    return;
+                };
+                let Some(members) = &mut Arc::make_mut(server).members else {
+                    return;
+                };
+                let members = Arc::make_mut(members);
+                self.entries -= members.entries;
+                if let Some(old) = members.rows.remove(&user) {
+                    members.entries -= 1 + old.as_ref().map_or(0, Vec::len);
+                }
+                if !left {
+                    members.entries += 1 + roles.as_ref().map_or(0, Vec::len);
+                    members.rows.insert(user, roles);
+                } else if members.rows.capacity() > 4 * members.rows.len().max(16) {
+                    members.rows.shrink_to_fit();
+                }
+                self.entries += members.entries;
+            }
+        }
+    }
+}

@@ -49,6 +49,58 @@ async fn command(socket: &mut Socket, id: &str, name: &str) {
 }
 
 #[tokio::test]
+async fn commands_read_updated_cache_even_when_activity_is_not_delivered() {
+    for observe in [false, true] {
+        let cache = ServerCache::with_limit(2);
+        let reader = cache.clone();
+        let mut router = Router::new();
+        router
+            .chat("count", "Visible channels", move |_| {
+                let cache = reader.clone();
+                async move {
+                    let id = ServerId::parse("1")?;
+                    let count = cache
+                        .server(&id)
+                        .and_then(|s| s.channel_ids().map(|ids| ids.len()));
+                    Ok(Reply::public_message(format!("{count:?}")))
+                }
+            })
+            .unwrap();
+        let (bot, http, listener) = fixture(router).await;
+        let (tx, _stalled) = tokio::sync::mpsc::channel(1);
+        let bot = if observe { bot.with_events(tx) } else { bot };
+        let scenario = async {
+            let mut socket = connected(&listener).await;
+            socket
+                .send(Message::text(
+                    r#"{"t":"READY","d":{"servers":[{"id":"1","channels":[]}]}}"#,
+                ))
+                .await
+                .unwrap();
+            for (id, content) in [("2", "Some(1)"), ("3", "None")] {
+                let change = json!({"t":"CHANNEL_CREATE","d":{"server_id":"1","id":id}});
+                socket
+                    .send(Message::text(change.to_string()))
+                    .await
+                    .unwrap();
+                let reply = expected_reply(&http, id, json!({"content":content})).await;
+                command(&mut socket, id, "count").await;
+                reply.wait_until_satisfied().await;
+            }
+            assert_eq!(cache.status(), CacheStatus::LimitExceeded);
+        };
+        timeout(
+            Duration::from_secs(5),
+            bot.with_server_cache(cache.clone()).run_until(scenario),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(cache.status(), CacheStatus::Disconnected);
+    }
+}
+
+#[tokio::test]
 async fn oversized_interaction_does_not_run_or_interrupt_the_next_command() {
     let mut router = Router::new();
     router
@@ -78,6 +130,8 @@ async fn oversized_interaction_does_not_run_or_interrupt_the_next_command() {
 async fn required_observer_stops_on_full_or_closed_instead_of_reconnecting() {
     for closed in [false, true] {
         let (bot, http, listener) = fixture(Router::new()).await;
+        let cache = ServerCache::default();
+        let bot = bot.with_server_cache(cache.clone());
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         if closed {
             rx.close();
@@ -101,6 +155,7 @@ async fn required_observer_stops_on_full_or_closed_instead_of_reconnecting() {
         )
         .await
         .unwrap();
+        assert_eq!(cache.status(), CacheStatus::Disconnected);
         if closed {
             assert!(matches!(result, Err(Error::EventReceiverClosed)));
         } else {

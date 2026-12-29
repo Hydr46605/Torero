@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use super::Router;
 use super::workers::InteractionWorkers;
 use crate::commands::CommandKind;
-use crate::events::GatewayEvent;
+use crate::events::{GatewayEvent, ServerCache};
 use crate::{Client, Error, Gateway, GatewayShard, Result, Scope};
 
 #[cfg(test)]
@@ -67,7 +67,7 @@ impl Bot {
         self
     }
 
-    /// Apply a local activity filter before allocating event payloads.
+    /// Filter observer delivery independently of server cache updates.
     /// READY and interactions cannot be filtered.
     #[must_use]
     pub fn with_activity_filter(mut self, accept: fn(&str) -> bool) -> Self {
@@ -75,8 +75,16 @@ impl Bot {
         self
     }
 
+    /// Maintain per-shard server data even without an observer. Clone the handle for handlers.
+    /// This setting is independent of the snapshot included in observed READY events.
     #[must_use]
-    /// Include server snapshots in observed READY events. No live cache is maintained.
+    pub fn with_server_cache(mut self, cache: ServerCache) -> Self {
+        self.gateway = self.gateway.with_server_cache(cache);
+        self
+    }
+
+    /// Include point-in-time snapshots in observed READY events.
+    #[must_use]
     pub fn with_server_snapshots(mut self) -> Self {
         self.gateway = self.gateway.with_server_snapshots();
         self

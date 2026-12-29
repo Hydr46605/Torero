@@ -28,7 +28,7 @@ portal, never a personal session.
 In a Rust binary project, run:
 
 ```sh
-cargo add torero@1.3
+cargo add torero@1.4
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -83,6 +83,7 @@ If a create request times out, check the server before running it again.
 | Run events, assign roles or manage DMs | [Resource scopes][coverage] |
 | Observe messages alongside commands | [Subscribe to events][events] |
 | Inspect visible member roles and permission bits | [Read a server snapshot][snapshots] |
+| Track visible channels and members between reconnects | [Use a per-shard cache][cache] |
 | Switch the bot's picture | [Avatar example][avatar] |
 
 ## Runtime and transport
@@ -92,7 +93,7 @@ If a create request times out, check the server before running it again.
 - `Gateway::listen` delivers typed events after `READY`, including channel
   message creation and edits. The callback runs in order; keep it short.
   `GatewayShard` selects one zero-based shard. Reconnect does not replay HTTP writes.
-- `Bot` skips activity payloads unless you attach an observer. Choose `with_events`
+- `Bot` skips activity payloads unless an observer or `ServerCache` needs them. Choose `with_events`
   for optional notifications or `with_required_events` to stop on a full or closed
   queue. Neither mode replays missed events.
 - `Router::route` dispatches locally without sending anything. `Bot` uses
@@ -129,5 +130,6 @@ The [artwork has separate terms](https://github.com/Hydr46605/Torero/blob/main/a
 [events]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#observe-events-alongside-commands
 [delivery]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#check-delivery
 [snapshots]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#inspect-a-server-snapshot
+[cache]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#track-visible-members
 [avatar]: https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md#change-the-bot-avatar
 [security]: https://github.com/Hydr46605/Torero/blob/main/SECURITY.md

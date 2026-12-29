@@ -146,7 +146,7 @@ async fn run(bot: Bot) -> Result<()> {
 }
 ```
 
-The filter takes a wire event name and runs before decoding its data.
+The filter takes a wire event name and runs before decoding the observer's event.
 `READY` and `INTERACTION` bypass the filter. Only `READY` also reaches the
 observer. This saves local work, not network traffic.
 
@@ -155,7 +155,8 @@ observer. This saves local work, not network traffic.
 Call `gateway.with_server_snapshots()` before `listen`, or use
 `bot.with_server_snapshots().with_events(events)`. Each `READY` describes
 one shard at one instant. Replace any previous snapshot on reconnect.
-Without this option Torero skips the member, role and channel lists.
+Without this option the observed `READY` only exposes IDs, even if you
+enable a separate cache.
 
 ```rust
 use torero::events::ReadyEvent;
@@ -172,6 +173,52 @@ means the listed roles lack at least one bit. Neither result tells you whether
 Matador will let the person speak. A snapshot does not resolve ownership,
 channel overwrites, role order or later changes. Never authorize moderation
 from this check.
+
+## Track visible members
+
+Use `ServerCache` when a command needs a more recent view than the
+connection snapshot. Give each shard its own cache. Cloning the handle
+shares its data with a handler without opening another connection.
+
+```rust,no_run
+use torero::prelude::*;
+
+fn directory_bot(client: Client) -> Result<Bot> {
+    let cache = ServerCache::default();
+    let reader = cache.clone();
+    let mut router = Router::new();
+    router.chat("visible", "Count members visible to this bot", move |ctx| {
+        let cache = reader.clone();
+        async move {
+            let count = ctx.ids().server_id.as_ref()
+                .and_then(|id| cache.server(id))
+                .and_then(|server| server.members().map(|members| members.len()));
+            let text = match count {
+                Some(n) => format!("Visible members: {n}"),
+                None => "Member count unavailable.".to_owned(),
+            };
+            Ok(Reply::private_message(text))
+        }
+    })?;
+    Ok(Bot::new(client, router).with_server_cache(cache))
+}
+```
+
+The cache updates before the gateway filters or queues observations. It
+needs neither `with_events` nor `with_server_snapshots`. With a custom
+listener use `gateway.with_server_cache(cache.clone()).listen(...)`.
+One listener owns the cache until it stops, including during reconnect delays.
+
+`server()` returns an immutable snapshot. A retained snapshot will not
+change when a member leaves. Fetch another one to see the latest observation.
+`CacheStatus::Ready` means that Torero processed a `READY`, not that the
+bot can see everyone. Missing lists remain unknown. Never use a count,
+role list or permission bit from this cache to approve a privileged action.
+
+The default budget is 100,000 entries per shard. Use `ServerCache::with_limit`
+to set a different budget. If `status()` reports `Invalid` or `LimitExceeded`,
+the cache stays empty until a new valid `READY`. Commands can still run.
+See [cache limits and recovery](architecture/overview.md#server-cache).
 
 ## Inspect a server report
 

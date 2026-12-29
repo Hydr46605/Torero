@@ -1,4 +1,5 @@
 mod activity;
+mod cache;
 mod interaction;
 mod options;
 mod ready;
@@ -6,6 +7,7 @@ mod server_lifecycle;
 mod snapshot;
 
 pub use activity::{ChannelEvent, MemberEvent, MessageKey, ReactionEvent, TypingEvent, VoiceEvent};
+pub use cache::{CacheStatus, ServerCache};
 pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
 pub use options::{InteractionOptionValue, InteractionOptions};
 pub use ready::ReadyEvent;
@@ -103,9 +105,19 @@ pub(super) fn session_event(
     text: &str,
     snapshots: bool,
     accept: Option<fn(&str) -> bool>,
+    cache: Option<&ServerCache>,
 ) -> Result<GatewayEvent> {
     let frame = envelope(text)?;
+    if let Some(cache) = cache {
+        cache.update(&frame.t, frame.d);
+    }
     match filtered(&frame, snapshots, accept) {
+        Ok(GatewayEvent::Ready(ready)) => {
+            if let Some(cache) = cache {
+                cache.ready(frame.d.map_or("null", RawValue::get), &ready);
+            }
+            Ok(GatewayEvent::Ready(ready))
+        }
         Err(error) if frame.t == "INTERACTION" => {
             tracing::warn!(%error, "discarding malformed interaction");
             Ok(GatewayEvent::Ignored)
