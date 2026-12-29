@@ -34,11 +34,22 @@ pub struct TypingEvent {
     pub user_id: MatadorId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MemberEvent {
     pub server_id: ServerId,
     pub user_id: MatadorId,
+    /// Username reported by the event or previously observed in this server.
+    pub username: Option<String>,
+}
+
+impl std::fmt::Debug for MemberEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemberEvent")
+            .field("server_id", &self.server_id)
+            .field("user_id", &self.user_id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,8 +73,16 @@ struct Identity {
 }
 
 #[derive(Deserialize)]
+struct MemberUser {
+    id: MatadorId,
+    username: Option<Box<serde_json::value::RawValue>>,
+}
+
+#[derive(Deserialize)]
 struct Member {
-    user: Identity,
+    user: MemberUser,
+    server_id: Option<ServerId>,
+    user_id: Option<MatadorId>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +94,26 @@ struct MemberWire {
 
 fn member(text: &str, wrap: fn(MemberEvent) -> GatewayEvent) -> GatewayEvent {
     optional(text, |wire: MemberWire| {
+        let username = if let Some(member) = &wire.member {
+            if member
+                .server_id
+                .as_ref()
+                .is_some_and(|s| s != &wire.server_id)
+                || member
+                    .user_id
+                    .as_ref()
+                    .is_some_and(|id| id != &member.user.id)
+            {
+                return GatewayEvent::Ignored;
+            }
+            member
+                .user
+                .username
+                .as_deref()
+                .and_then(super::snapshot::display_name)
+        } else {
+            None
+        };
         let user_id = match (wire.user_id, wire.member.map(|m| m.user.id)) {
             (Some(id), None) | (None, Some(id)) => id,
             (Some(id), Some(nested)) if id == nested => id,
@@ -83,6 +122,7 @@ fn member(text: &str, wrap: fn(MemberEvent) -> GatewayEvent) -> GatewayEvent {
         wrap(MemberEvent {
             server_id: wire.server_id,
             user_id,
+            username,
         })
     })
 }

@@ -24,6 +24,55 @@ fn seed(cache: &ServerCache) {
 }
 
 #[test]
+fn member_names_are_scoped_and_captured_before_leave_evicts_them() {
+    let cache = ServerCache::with_limit(4);
+    deliver(
+        &cache,
+        "READY",
+        json!({"servers":[
+            {"id":"1","name":"Atrium","members":[{"user":{"id":"8","username":"mira"}}]},
+            {"id":"2","name":"Workshop"}
+        ]}),
+    );
+    let one = ServerId::parse("1").unwrap();
+    let two = ServerId::parse("2").unwrap();
+    let user = MatadorId::parse("8").unwrap();
+    assert_eq!(cache.server(&one).unwrap().name(), Some("Atrium"));
+    deliver(
+        &cache,
+        "MEMBER_JOIN",
+        json!({"server_id":"2","member":{"user":{"id":"8","username":"luna"}}}),
+    );
+    assert_eq!(cache.usage().entries, 4);
+    assert_eq!(cache.server(&two).unwrap().username(&user), Some("luna"));
+    deliver(
+        &cache,
+        "MEMBER_UPDATE",
+        json!({"server_id":"1","member":{"user":{"id":"8","username":"newname"}}}),
+    );
+    let event = session_event(
+        r#"{"t":"MEMBER_LEAVE","d":{"server_id":"1","user_id":"8"}}"#,
+        false,
+        None,
+        Some(&cache),
+    )
+    .unwrap();
+    assert!(!format!("{event:?}").contains("newname"));
+    let GatewayEvent::MemberLeft(left) = event else {
+        panic!()
+    };
+    assert_eq!(left.username.as_deref(), Some("newname"));
+    assert_eq!(cache.server(&one).unwrap().username(&user), None);
+    assert_eq!(cache.server(&two).unwrap().username(&user), Some("luna"));
+    deliver(
+        &cache,
+        "MEMBER_LEAVE",
+        json!({"server_id":"2","user_id":"8"}),
+    );
+    assert_eq!(cache.usage().entries, 2);
+}
+
+#[test]
 fn emoji_names_distinguish_empty_from_unavailable_and_count_toward_budget() {
     let cache = ServerCache::with_limit(4);
     deliver(

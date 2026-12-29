@@ -23,6 +23,8 @@ pub(super) struct Members {
 /// Point-in-time metadata visible to the bot, never an authorization decision.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerSnapshot {
+    pub(super) name: Option<String>,
+    pub(super) usernames: Arc<HashMap<MatadorId, String>>,
     pub(super) owner: Option<MatadorId>,
     pub(super) positions: Arc<HashMap<MatadorId, i64>>,
     pub(super) rules: Arc<HashMap<MatadorId, Arc<Rules>>>,
@@ -45,6 +47,15 @@ impl fmt::Debug for ServerSnapshot {
 }
 
 impl ServerSnapshot {
+    /// A display hint from the server snapshot, never an identifier.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// The username last observed for this member, not their server nickname.
+    pub fn username(&self, user: &MatadorId) -> Option<&str> {
+        self.usernames.get(user).map(String::as_str)
+    }
     /// Reported owner ID, not proof of authority for a later interaction.
     pub fn owner_id(&self) -> Option<&MatadorId> {
         self.owner.as_ref()
@@ -67,6 +78,11 @@ impl ServerSnapshot {
             + self.channel_ids().map_or(0, HashSet::len)
             + self.roles().map_or(0, HashMap::len)
             + self.members.as_ref().map_or(0, |members| members.entries)
+            + if self.members.is_none() {
+                self.usernames.len()
+            } else {
+                0
+            }
     }
 
     /// Channel IDs listed by Matador, or `None` if the list was unavailable.
@@ -109,6 +125,7 @@ struct Directory<'a> {
 #[derive(Deserialize)]
 struct Server<'a> {
     id: ServerId,
+    name: Option<&'a RawValue>,
     owner_id: Option<MatadorId>,
     server_id: Option<ServerId>,
     #[serde(borrow)]
@@ -119,8 +136,16 @@ struct Server<'a> {
 }
 
 #[derive(Deserialize)]
-struct Identity {
+struct Identity<'a> {
     id: MatadorId,
+    #[serde(borrow)]
+    username: Option<&'a RawValue>,
+}
+
+pub(super) fn display_name(raw: &RawValue) -> Option<String> {
+    let text: String = serde_json::from_str(raw.get()).ok()?;
+    (!text.trim().is_empty() && text.len() <= 256 && !text.chars().any(char::is_control))
+        .then_some(text)
 }
 
 #[derive(Deserialize)]
@@ -222,7 +247,14 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         .roles
         .map(|rows| roles(&id, rows, &mut positions))
         .transpose()?;
+    let mut usernames = HashMap::new();
+    let members = server
+        .members
+        .map(|rows| members(&id, rows, &mut usernames))
+        .transpose()?;
     let snapshot = ServerSnapshot {
+        name: server.name.and_then(display_name),
+        usernames: Arc::new(usernames),
         owner: server.owner_id,
         emoji: server
             .emoji
@@ -234,7 +266,7 @@ pub(super) fn parse_server(raw: &RawValue) -> Result<(ServerId, ServerSnapshot)>
         channels: channels.map(Arc::new),
         text_channels: Arc::new(text_channels),
         roles: roles.map(Arc::new),
-        members: server.members.map(|rows| members(&id, rows)).transpose()?,
+        members,
     };
     Ok((id, snapshot))
 }
@@ -304,13 +336,17 @@ fn roles(
     Ok(roles)
 }
 
-pub(super) fn parse_member(
-    server: &ServerId,
-    raw: &RawValue,
-) -> Result<(MatadorId, Option<Vec<MatadorId>>)> {
+pub(super) struct ParsedMember {
+    pub id: MatadorId,
+    pub roles: Option<Vec<MatadorId>>,
+    pub username: Option<String>,
+}
+
+pub(super) fn parse_member(server: &ServerId, raw: &RawValue) -> Result<ParsedMember> {
     let member: Member<'_> = object(raw)?;
     check_scope(server, member.server_id.as_ref())?;
-    let user = object::<Identity>(member.user)?.id;
+    let identity = object::<Identity<'_>>(member.user)?;
+    let user = identity.id;
     if member.user_id.is_some_and(|id| id != user) {
         return Err(Error::InvalidInput("conflicting member IDs"));
     }
@@ -322,13 +358,28 @@ pub(super) fn parse_member(
             return Err(Error::InvalidInput("duplicate member role"));
         }
     }
-    Ok((user, member.roles))
+    Ok(ParsedMember {
+        id: user,
+        roles: member.roles,
+        username: identity.username.and_then(display_name),
+    })
 }
 
-fn members(server: &ServerId, rows: Vec<&RawValue>) -> Result<Arc<Members>> {
+fn members(
+    server: &ServerId,
+    rows: Vec<&RawValue>,
+    usernames: &mut HashMap<MatadorId, String>,
+) -> Result<Arc<Members>> {
     let mut members = Members::default();
     for raw in rows {
-        let (user, roles) = parse_member(server, raw)?;
+        let ParsedMember {
+            id: user,
+            roles,
+            username,
+        } = parse_member(server, raw)?;
+        if let Some(name) = username {
+            usernames.insert(user.clone(), name);
+        }
         members.entries += 1 + roles.as_ref().map_or(0, Vec::len);
         if members.rows.insert(user, roles).is_some() {
             return Err(Error::InvalidInput("ambiguous READY member"));

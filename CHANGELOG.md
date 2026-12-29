@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.9.3] - 2026-12-29
+
+- Expose optional server names and usernames from scoped gateway snapshots.
+  Member events retain the observed username, including ID-only departures
+  when the attached cache knew the member. Debug output excludes names.
+
 ## [1.9.2] - 2026-12-29
 
 - Expose visible text channel names and owner IDs in server snapshots.

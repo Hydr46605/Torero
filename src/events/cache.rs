@@ -177,7 +177,7 @@ impl ServerCache {
             }
             return None;
         };
-        let event = change.event(kind);
+        let event = change.event(kind, &state.servers);
         if state.status == CacheStatus::Ready {
             state.apply(change);
             if state.entries > self.limit {
@@ -207,7 +207,7 @@ enum Change {
     Server(ServerId, ServerSnapshot, bool),
     Delete(ServerId),
     Channel(snapshot::ChannelChange, bool),
-    Member(ServerId, MatadorId, Option<Vec<MatadorId>>, bool),
+    Member(ServerId, snapshot::ParsedMember, bool),
 }
 
 #[derive(Deserialize)]
@@ -219,7 +219,7 @@ struct Membership<'a> {
 }
 
 impl Change {
-    fn event(&self, kind: &str) -> GatewayEvent {
+    fn event(&self, kind: &str, servers: &Servers) -> GatewayEvent {
         use GatewayEvent as G;
         match self {
             Self::Server(id, _, false) => G::ServerCreated(id.clone()),
@@ -227,10 +227,16 @@ impl Change {
             Self::Delete(id) => G::ServerDeleted(id.clone()),
             Self::Channel(change, true) => G::ChannelCreated(change.event.clone()),
             Self::Channel(change, false) => G::ChannelDeleted(change.event.clone()),
-            Self::Member(server_id, user_id, _, left) => {
+            Self::Member(server_id, member, left) => {
                 let event = MemberEvent {
                     server_id: server_id.clone(),
-                    user_id: user_id.clone(),
+                    user_id: member.id.clone(),
+                    username: member.username.clone().or_else(|| {
+                        servers
+                            .get(server_id)?
+                            .username(&member.id)
+                            .map(str::to_owned)
+                    }),
                 };
                 if *left {
                     G::MemberLeft(event)
@@ -272,22 +278,23 @@ impl Change {
     fn member(raw: &RawValue, left: bool) -> Result<Self> {
         let event: Membership<'_> = snapshot::object(raw)?;
         let id = event.server_id;
-        let (user, roles) = match event.member {
+        let member = match event.member {
             Some(raw) => {
-                let (user, roles) = snapshot::parse_member(&id, raw)?;
-                if event.user_id.is_some_and(|outer| outer != user) {
+                let member = snapshot::parse_member(&id, raw)?;
+                if event.user_id.is_some_and(|outer| outer != member.id) {
                     return Err(Error::InvalidInput("ambiguous member update"));
                 }
-                (user, roles)
+                member
             }
-            None => (
-                event
+            None => snapshot::ParsedMember {
+                id: event
                     .user_id
                     .ok_or(Error::InvalidInput("missing member ID"))?,
-                None,
-            ),
+                roles: None,
+                username: None,
+            },
         };
-        Ok(Self::Member(id, user, roles, left))
+        Ok(Self::Member(id, member, left))
     }
 }
 
@@ -307,6 +314,10 @@ impl State {
                     // Matador sends member changes separately from empty SERVER_UPDATE lists.
                     if update && next.members().is_none_or(|rows| rows.is_empty()) {
                         next.members = old.members.clone();
+                        next.usernames = old.usernames.clone();
+                    }
+                    if update && next.name.is_none() {
+                        next.name = old.name.clone();
                     }
                 } else if update {
                     return;
@@ -365,10 +376,41 @@ impl State {
                 }
                 self.entries += server.rule_count;
             }
-            Change::Member(id, user, roles, left) => {
+            Change::Member(
+                id,
+                snapshot::ParsedMember {
+                    id: user,
+                    roles,
+                    username,
+                },
+                left,
+            ) => {
                 let Some(server) = self.servers.get_mut(&id) else {
                     return;
                 };
+                // Without a member list each observed name consumes its own cache entry.
+                if (left && server.username(&user).is_some())
+                    || (!left
+                        && username.is_some()
+                        && server.username(&user) != username.as_deref())
+                {
+                    let server = Arc::make_mut(server);
+                    let names = Arc::make_mut(&mut server.usernames);
+                    if left {
+                        names.remove(&user);
+                        if names.capacity() > 4 * names.len().max(16) {
+                            names.shrink_to_fit();
+                        }
+                        if server.members.is_none() {
+                            self.entries -= 1;
+                        }
+                    } else if let Some(name) = username
+                        && names.insert(user.clone(), name).is_none()
+                        && server.members.is_none()
+                    {
+                        self.entries += 1;
+                    }
+                }
                 // Avoid copying a retained directory for presence-only or repeated updates.
                 let Some(existing) = &server.members else {
                     return;
