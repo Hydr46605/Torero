@@ -1,0 +1,147 @@
+---
+import { Code } from 'astro:components';
+import Copy from '../components/Copy.astro';
+import Icon from '../components/Icon.astro';
+import Signal from '../components/Signal.astro';
+import Quickstart from '../components/Quickstart.astro';
+import { docs, mark, repo, version, wordmark } from '../project';
+import { recipes } from '../recipes';
+import geist from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
+import '../style.css';
+
+const topics = [
+  ['Commands', 'Route slash commands, buttons and forms through one router. Reply privately or update the original message.', 'interactive-replies'],
+  ['Gateway', 'Listen for member changes while your bot answers commands. Choose which events reach your application.', 'observe-events-alongside-commands'],
+  ['Messages', 'Send a native poll, pin a message or start a thread. The channel client keeps each action tied to its destination.', 'post-a-poll'],
+  ['Server state', 'Opt into a bounded cache per shard. Inspect visible roles and members without treating observations as authorization.', 'track-visible-members'],
+  ['Voice', 'Enable the optional voice feature to play Opus clips over WebRTC. Bots can transmit audio, but cannot listen to participants.', 'voice'],
+];
+const edge = Array.from({length: 100}, (_, i) => {
+  const n = Math.sin(i * 137.24) * 8201;
+  return Math.round((n - Math.floor(n)) * 3.9);
+});
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Torero | Rust SDK for Matador bots</title>
+    <link rel="canonical" href="https://hydr46605.github.io/Torero/" />
+    <meta name="description" content="Build Matador bots in async Rust. Try commands, buttons and native polls, then run your first bot with Torero, an unofficial open-source SDK." />
+    <meta name="theme-color" content="#110d14" />
+    <link rel="icon" href={`data:image/svg+xml,${encodeURIComponent(mark)}`} />
+    <link rel="preload" as="font" href={geist} type="font/woff2" crossorigin />
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="wrap">
+      <a href="#top" class="brand" aria-label="Torero home">
+        <svg aria-hidden="true" viewBox="250 377 1390 318" set:html={wordmark} />
+      </a>
+      <nav id="navigation" aria-label="Main">
+        <a href="#examples">Examples</a>
+        <a href="#features">Features</a>
+        <a href={docs}>Docs <Icon name="external" /></a>
+      </nav>
+      <div class="actions">
+        <a href={repo}>GitHub <Icon name="external" /></a>
+        <a class="button primary" href="#start">Quickstart <Icon name="arrow" /></a>
+        <button class="menu" aria-expanded="false" aria-controls="navigation" aria-label="Menu" hidden>
+          <Icon name="menu" /><Icon name="close" />
+        </button>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero" aria-label="Torero">
+        <div class="stage wrap">
+          <h1><span>Matador<br /> bots.</span> <span>Built in<br /> Rust.</span></h1>
+          <div class="mask"><Signal /></div>
+          <div class="caption">
+            <p>Torero is an unofficial Rust SDK for Matador. Build commands, handle events and play audio.</p>
+            <Copy text="cargo add torero" />
+            <button class="ping" hidden>
+              <span>Try <b>/ping</b> <Icon name="send" /></span>
+              <output aria-live="polite"></output>
+            </button>
+          </div>
+        </div>
+        <div class="edge" aria-hidden="true">
+          {edge.map((n) => <i style={`--n:${n}`} />)}
+        </div>
+      </section>
+      <section id="examples" class="examples">
+        <div class="wrap">
+          <div class="intro">
+            <h2>Code goes in.<br />Chat comes out.</h2>
+            <p>Try a handler in a local simulation, then take the full Rust program to your test server. The preview never contacts Matador.</p>
+          </div>
+          <div class="selectors" role="group" aria-label="Examples" hidden>
+            {recipes.map(({title,id}, i) => <button aria-pressed={i === 0} aria-controls={`sample-${id}`}>{title}</button>)}
+          </div>
+          {recipes.map(({id,title,lesson,detail,code,action,initial,context,guide}) => (
+            <article class="sample" id={`sample-${id}`} data-recipe={id} aria-label={title}>
+              <div class="lesson">
+                <h3>{lesson}</h3>
+                <p>{detail}</p>
+              </div>
+              <div class="source" data-source>
+                <div class="tools"><a href={`${repo}/blob/main/docs/recipes.md#${guide}`}>SDK guide <Icon name="external" /></a><Copy label={`Copy ${title.toLowerCase()} snippet`} text={code} /></div>
+                <Code code={code} lang="rust" theme="github-dark" />
+              </div>
+              <div class="preview">
+                <div class="reply">
+                  <div class="identity"><span aria-hidden="true" set:html={mark} />Torero <small>{context}</small></div>
+                  <p aria-live="polite">{initial}</p>
+                  {(id === 'vote' || id === 'poll') && <div hidden class="votes" role="group" aria-label="Choose an option">
+                    {(id === 'poll' ? ['Morning','Afternoon'] : ['Coast','Hills']).map(choice =>
+                      <button aria-pressed="false"><Icon name="check" />{choice}</button>)}
+                  </div>}
+                </div>
+                <form hidden>
+                  {id === 'hello' && <label>Name (optional)<input name="name" maxlength="32" placeholder="Ada" autocomplete="off" /></label>}
+                  {id === 'visible' && <label>Gateway data<select name="snapshot">
+                    <option value="12">12 visible members</option>
+                    <option value="0">Empty list</option>
+                    <option value="">List omitted</option>
+                  </select></label>}
+                  <button class="run">{action} <Icon name="send" /></button>
+                </form>
+              </div>
+              <a class="use" href="#start">Run this example <Icon name="down" /></a>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section id="features" class="features wrap">
+        <div>
+          <h2>Inside<br /> Torero.</h2>
+          <a href={`${repo}/blob/main/docs/architecture/bot-audit.md`}>See API coverage <Icon name="external" /></a>
+        </div>
+        <div class="topics">
+          {topics.map(([title, body, anchor],i) => (
+            <details name="topic" open={i === 0}>
+              <summary>{title}<span aria-hidden="true">+</span></summary>
+              <p>{body}</p>
+              <a href={`${repo}/blob/main/docs/${anchor === 'voice' ? 'voice.md' : `recipes.md#${anchor}`}`}>Read the guide <Icon name="external" /></a>
+            </details>
+          ))}
+        </div>
+      </section>
+      <Quickstart />
+    </main>
+    <footer class="wrap">
+      <div class="links">
+        <a href={`${repo}/releases/tag/v${version}`}>v{version} <Icon name="external" /></a>
+        <a href="https://crates.io/crates/torero">crates.io</a>
+        <a href={docs}>Docs</a>
+        <a href={repo}>GitHub</a>
+        <a href="https://github.com/Hydr46605/Quesadilla">Quesadilla</a>
+        <a href="#top">Back to top <Icon name="down" /></a>
+      </div>
+      <svg class="sign" aria-label="Torero" role="img" viewBox="250 377 1390 318" set:html={wordmark} />
+      <p>MIT-licensed SDK. Independent of Matador and Relic Inc.</p>
+    </footer>
+    <script src="../page.ts"></script>
+  </body>
+</html>

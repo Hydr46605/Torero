@@ -10,7 +10,7 @@ keywords = ["matador", "chat", "bot", "websocket", "async"]
 categories = ["api-bindings", "asynchronous"]
 include = [
     "src/**/*.rs", "examples/*.rs", "tests/**/*.rs", "tests/tone.ogg", "benches/*.rs",
-    "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+    "/README.md", "/LICENSE", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md",
     "docs/**/*.md", "docs/ai-assisted.svg", "assets/brand/*.png", "assets/brand/NOTICE.md",
 ]
 

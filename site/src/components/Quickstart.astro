@@ -1,0 +1,126 @@
+---
+import Copy from './Copy.astro';
+import Icon from './Icon.astro';
+import { program, recipes } from '../recipes';
+import { version } from '../project';
+
+const files = recipes.map(recipe => ({...recipe, source: program(recipe)}));
+const issues = [
+  ['The token is missing', 'Set MATADOR_TOKEN in the shell that starts Cargo. Torero does not load .env files. Check that the variable exists without printing it.'],
+  ['The API returns 401 or 403', 'Check that the token belongs to the bot app you installed. For a forbidden action, check its server and channel permissions. Repeating a rejected request will not grant access.'],
+  ['My command is missing', 'Check the server ID, the installed application and the selected program. The probe only checks connectivity. Listening never registers commands.'],
+  ['The command appears but nothing happens', 'Keep the listener running in the same project that registered the command. When switching files, restart the listener. Avoid blocking work in a handler: Matador has a five-second response window.'],
+  ['A write timed out', 'A lost response does not mean the write failed. Check the command catalog or destination channel first. Never replace the entire command list to resolve a conflict.'],
+];
+---
+<section id="start" class="start">
+  <div class="wrap">
+    <h2>Run it in Rust.</h2>
+    <div class="setup">
+      <div class="steps">
+        <h3>Start with a clean project</h3>
+        <p>Use <a href="https://rustup.rs/">stable Rust</a> with the 2024 edition. Cargo installs Torero and Tokio, the async runtime that drives the bot.</p>
+        <Copy text="cargo new matador-bot" />
+        <Copy text="cd matador-bot" />
+        <Copy text={`cargo add torero@=${version}`} />
+        <Copy text="cargo add tokio --features macros,rt-multi-thread" />
+        <p>Check the two entries under <code>[dependencies]</code> in <code>Cargo.toml</code>:</p>
+        <ul>
+          <li><strong>torero</strong> includes the command router and managed workers by default. The optional WebRTC player stays out of this build.</li>
+          <li><strong>tokio</strong> provides <code>#[tokio::main]</code> through <code>macros</code> and the executor through <code>rt-multi-thread</code>.</li>
+        </ul>
+      </div>
+      <div class="steps">
+        <h3>Choose your program</h3>
+        <p>Replace the contents of <code>src/main.rs</code> with one complete file. Each example runs on its own.</p>
+        <label class="choose" hidden>Example
+          <select id="recipe">
+            {files.map(({id, lesson}) => <option value={id}>{lesson}</option>)}
+          </select>
+        </label>
+        {files.map(({id,source,lesson}) =>
+          <div class="file" data-program={id} data-source>
+            <div class="tools">
+              <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(source)}`} download="main.rs">main.rs <Icon name="down" /></a>
+              <Copy label={`Copy src/main.rs: ${lesson}`} text={source} />
+            </div>
+            <pre tabindex="0" aria-label={lesson}><code>{source}</code></pre>
+          </div>)}
+        <Copy text="cargo run" />
+        <p>With no arguments, this program starts locally. Expect <code>ready. No requests sent.</code> after the example name. No token is needed yet.</p>
+      </div>
+      <div class="steps">
+        <h3>Connect to a test server</h3>
+        <p>Create an application in the <a href="https://matador.chat/developers">Matador developer portal</a>. Under Bot, issue a bot token. Use the app’s invite link to install it on a server you manage.</p>
+        <p>Set <code>MATADOR_TOKEN</code> in the same terminal. These prompts hide the value while you type. Never paste it into this page, source files or shell history.</p>
+        <details name="shell" open>
+          <summary>Bash <Icon name="down" /></summary>
+          <Copy text={'read -rs -p "Bot token: " MATADOR_TOKEN && export MATADOR_TOKEN'} />
+        </details>
+        <details name="shell">
+          <summary>PowerShell 7+ <Icon name="down" /></summary>
+          <Copy text={'$env:MATADOR_TOKEN = Read-Host "Bot token" -MaskInput'} />
+        </details>
+        <Copy text="cargo run -- probe" />
+        <p><code>Gateway sent READY.</code> means the bot authenticated and connected. The probe disconnects without registering a command or posting a message.</p>
+      </div>
+      <div class="steps">
+        <div data-mode="command">
+          <h3>Register once, then listen</h3>
+          <p>Replace <code>123</code> with your decimal <strong>server ID</strong>. Run this once for a new command. It adds one definition without replacing the rest.</p>
+          <Copy text="cargo run -- add-server 123" />
+          <p>After registration, start the listener. On subsequent starts, run only this command:</p>
+          <Copy text="cargo run -- listen" />
+          <p>Leave the terminal open while testing. Press <kbd>Ctrl+C</kbd> to stop.</p>
+        </div>
+        <div data-mode="poll">
+          <h3>Post one poll</h3>
+          <p>Replace <code>456</code> with a test <strong>channel ID</strong> where your bot may send messages. This command posts a real poll and exits. No registration or listener is required.</p>
+          <Copy text="cargo run -- post 456" />
+        </div>
+        <div aria-live="polite">
+          {files.map(({id,result}) => <p class="expected" data-program={id}>{result}</p>)}
+        </div>
+      </div>
+    </div>
+    <div class="trouble">
+      <h3>Troubleshooting</h3>
+      <div>
+        {issues.map(([title,copy]) =>
+          <details name="issue"><summary>{title}<span aria-hidden="true">+</span></summary><p>{copy}</p></details>)}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .setup { margin-top: 4.5rem; display: grid; gap: 4rem 8vw; grid-template-columns: 1fr 1fr; align-items: start; }
+  .steps { min-width: 0; }
+  .steps p { margin: 1em 0; }
+  .steps ul { padding-left: 1.25em; font-size: clamp(1rem,1.3vw,1.4rem); font-weight: 430; }
+  .steps li + li { margin-top: .8em; }
+  .steps a:not(.tools a) { text-decoration: underline; display: inline; }
+  .steps :global(.copy:not(.compact)), .steps summary {
+    width: 100%; justify-content: space-between; background: #efdfc9; color: var(--dark); min-height: 54px;
+    font-size: 1rem; padding: 1em; margin-top: .6em; gap: .6rem; text-align: left;
+  }
+  .steps :global(.copy:not(.compact):hover),.steps summary:hover { background: var(--hot); }
+  .steps [open] summary :global(svg) { transform: rotate(180deg); }
+  .steps :global(code) { overflow-wrap: anywhere; }
+  .file { padding: .55rem 1.25rem 1.25rem; }
+  .file + .file { margin-top: 1rem; }
+  .tools { margin: 0 0 .8rem; }
+  pre { white-space: pre; max-height: 21rem; overflow: auto; font-size: 1rem; scrollbar-color: var(--hot) var(--dark); }
+  .choose { display: grid; gap: .5em; margin-bottom: 1em; }
+  .expected { padding: 1em; background: var(--hot); }
+  .trouble { margin-top: 5rem; display: grid; grid-template-columns: 40% 60%; }
+  .trouble details { border-bottom: 2px solid #c6baa9; padding-block: .7em; }
+  .trouble summary { font-size: clamp(1.15rem,1.65vw,1.8rem); min-height: 44px; }
+  .trouble p { margin: .5em 0 1em; max-width: 60ch; font-weight: 445; font-size: 1.08rem; }
+  @media(max-width:900px) {
+    pre { white-space: pre-wrap; }
+    .setup,.trouble { grid-template-columns: minmax(0,1fr); gap: 2.8rem; }
+    .setup { margin-top: 3rem; }
+    .trouble { gap: 1.2rem; }
+  }
+</style>

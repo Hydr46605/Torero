@@ -8,6 +8,7 @@
 </p>
 
 <p align="center">
+  <a href="https://hydr46605.github.io/Torero/">Interactive examples</a> |
   <a href="https://docs.rs/torero">Rust API</a> |
   <a href="https://github.com/Hydr46605/Torero/blob/main/docs/getting-started.md">Test server guide</a> |
   <a href="https://github.com/Hydr46605/Torero/blob/main/docs/recipes.md">Recipes</a> |

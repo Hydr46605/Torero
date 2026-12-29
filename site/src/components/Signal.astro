@@ -1,0 +1,22 @@
+---
+import { mark } from '../project';
+---
+<div class="signal">
+  <div class="fallback" aria-hidden="true" set:html={mark} />
+  <button class="switch" type="button" aria-label="Try /ping on the Torero logo" aria-pressed="false" hidden>
+    <canvas aria-hidden="true"></canvas>
+  </button>
+</div>
+
+<style>
+  .signal { position: relative; width: 100%; aspect-ratio: 1.2; }
+  .switch, .fallback, canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .switch { touch-action: manipulation; }
+  .fallback { display: grid; place-items: center; }
+  .fallback :global(svg) { width: 89%; height: auto; }
+</style>
+<script>
+  import { startSignal } from '../signal';
+  const signal = document.querySelector<HTMLElement>('.signal')!;
+  if (signal.querySelector('canvas')!.getContext('2d')) startSignal(signal);
+</script>
