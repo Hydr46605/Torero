@@ -36,6 +36,11 @@ impl Server<'_> {
         self.inspect("/servers/{server}/filters").await
     }
 
+    /// Read how this server appears in discovery without changing its visibility.
+    pub async fn listing<T: DeserializeOwned>(&self) -> Result<T> {
+        self.inspect("/servers/{server}/listing").await
+    }
+
     /// Close a single native report. Does not ban or otherwise sanction the author.
     pub async fn close_report(&self, report: &MatadorId) -> Result<()> {
         let path = format!("/servers/{}/reports/{report}", self.id);

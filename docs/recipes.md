@@ -262,6 +262,33 @@ Never build it from a partial cache. For filters, read `filter_settings`,
 inspect `get`, change a known field with `replace` and submit `replace_filters`.
 This sends the whole policy. Coordinate concurrent editors and never log it.
 
+## Manage a webhook
+
+Listing hooks returns metadata only. To rename an existing hook, check that
+the operator is authorized, then select the ID from the intended server.
+
+```rust,no_run
+use torero::prelude::*;
+
+async fn rename(client: &Client, server: &ServerId, id: &MatadorId) -> Result<()> {
+    let hook = client.server(server).hooks().await?.into_iter()
+        .find(|hook| hook.id == *id)
+        .ok_or(Error::InvalidInput("hook not listed"))?;
+    client.rename_hook(&hook, "Releases").await?;
+    Ok(())
+}
+```
+
+`create_hook` and `rotate_hook_key` return a `HookReceipt`. Keep the result
+of `expose_path()` private. Rotation invalidates the old address. A response
+error after a write does not establish that the write failed.
+
+## Read Home
+
+`client.home().post(&id)` reads a post and its replies. `feed`, `activity`,
+`likes` and `unread` use a response type you select. Request one page at a
+time and treat cursors as opaque. No Home read marks anything as seen.
+
 ## Inspect a server report
 
 Select the response type at the call site. The community client documents

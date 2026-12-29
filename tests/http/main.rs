@@ -6,6 +6,7 @@ mod downloads;
 mod fixtures;
 mod followups;
 mod inspection;
+mod integrations;
 mod profile;
 mod rate_limits;
 mod resources;

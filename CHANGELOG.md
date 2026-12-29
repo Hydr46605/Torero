@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0] - 2026-12-29
+
+### Manage webhooks and read Home
+
+- Create, rename and delete native hooks. Rotate a delivery address only on
+  explicit request. `HookReceipt` keeps the credential out of debug output.
+- Read a Home post and its replies, likes, a feed page, activity, the unread
+  count or a server listing. These reads never acknowledge activity.
+- Check hook and post IDs in responses and make one attempt per new request.
+
+See the [integration recipe](https://github.com/Hydr46605/Torero/blob/v1.7.0/docs/recipes.md#manage-a-webhook).
+Tests used mock HTTP only. Live bot access to individual posts and likes is unconfirmed.
+
 ## [1.6.0] - 2026-12-29
 
 ### Edit server resources without resetting unrelated fields
