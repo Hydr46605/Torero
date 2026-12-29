@@ -40,13 +40,12 @@ impl Channel<'_> {
 
     pub async fn pins(&self) -> Result<Vec<Message>> {
         let path = format!("/channels/{}/pins", self.id);
-        self.client
-            .decode(RequestSpec::new(
-                Method::GET,
-                "/channels/{channel}/pins",
-                path,
-            ))
-            .await
+        self.message_page(RequestSpec::new(
+            Method::GET,
+            "/channels/{channel}/pins",
+            path,
+        ))
+        .await
     }
 
     pub async fn set_overwrite(&self, rule: &Overwrite) -> Result<()> {

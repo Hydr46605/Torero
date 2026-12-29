@@ -17,7 +17,7 @@ impl Client {
             MessagePage::After(id) => request.query("after", id.as_str()),
             MessagePage::Around(id) => request.query("around", id.as_str()),
         };
-        Ok(serde_json::from_slice(&self.send(request).await?)?)
+        self.channel(channel).message_page(request).await
     }
 
     /// Send a single typing indicator. Does not start a background task.

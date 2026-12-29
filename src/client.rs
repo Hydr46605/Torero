@@ -12,6 +12,7 @@ mod inspection;
 mod integrations;
 mod members;
 mod messages;
+mod pages;
 mod registration;
 pub(super) mod request;
 mod servers;

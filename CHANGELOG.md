@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.9.1] - 2026-12-29
+
+### Keep channel reads in scope
+
+- Decode nested thread channels and search hits while preserving flat rows.
+- Reject conflicting identities, foreign thread parents and mixed-channel
+  history, pin or search pages instead of returning out-of-scope messages.
+- Reject repeated role assignments in detailed snapshots and live cache updates.
+
+The [route audit](https://github.com/Hydr46605/Torero/blob/v1.9.1/docs/architecture/bot-audit.md)
+lists unimplemented operations and distinguishes community observations from
+local tests. No new endpoints or dependencies.
+
 ## [1.9.0] - 2026-12-29
 
 ### Measure overload and set worker limits

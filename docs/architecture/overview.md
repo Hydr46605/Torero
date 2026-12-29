@@ -177,6 +177,9 @@ Torero does not use an end-user credential or assume a bot can perform those edi
 
 ## Known gaps
 
+The [bot route audit](bot-audit.md) compares method and path pairs and lists
+the 36 operations not exposed by Torero 1.9.x.
+
 The [community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/bot.py)
 is evidence for individual contracts, not an official list of bot rights.
 Torero does not resolve effective permissions or recover events missed by Matador.

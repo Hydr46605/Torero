@@ -30,7 +30,7 @@ impl Channel<'_> {
         if let Some(cursor) = before {
             spec = spec.query("before", cursor.as_str());
         }
-        self.client.decode(spec).await
+        self.search_page(spec).await
     }
 
     pub async fn forward(&self, message: &MatadorId, destinations: &[MatadorId]) -> Result<()> {

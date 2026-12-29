@@ -330,6 +330,10 @@ fn contradictory_or_malformed_changes_never_leave_readable_stale_state() {
         ("SERVER_DELETE", json!({"id":"1","server_id":"2"})),
         ("CHANNEL_DELETE", json!(["1", "2"])),
         (
+            "MEMBER_UPDATE",
+            json!({"server_id":"1","member":{"user":{"id":"3"},"roles":["7","7"]}}),
+        ),
+        (
             "MEMBER_LEAVE",
             json!({"server_id":"1","user_id":"3","member":{"user":{"id":"2"}}}),
         ),

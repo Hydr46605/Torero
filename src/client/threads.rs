@@ -9,7 +9,7 @@ use crate::resources::{Created, ThreadSummary, checked_name};
 
 impl Channel<'_> {
     pub async fn threads(&self) -> Result<Vec<ThreadSummary>> {
-        self.client.decode(self.thread_list(Method::GET)).await
+        self.thread_page(self.thread_list(Method::GET)).await
     }
 
     pub async fn start_thread(&self, title: &str, first: &MessagePayload) -> Result<MatadorId> {

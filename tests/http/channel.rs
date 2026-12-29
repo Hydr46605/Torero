@@ -7,6 +7,98 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::fixtures::{contract_client, matador_id};
 
 #[tokio::test]
+async fn channel_reads_accept_nested_search_hits_and_thread_summaries() {
+    let server = MockServer::start().await;
+    for (route, body) in [
+        (
+            "/search",
+            json!([{"message":{"id":"9","channel_id":"42","content":"found"},"channel_id":"42","channel":"general"}]),
+        ),
+        (
+            "/channels/42/threads",
+            json!([{"channel":{"id":"7","name":"Help","parent_id":"42"},"count":1,"first":{"id":"8","channel_id":"7"}}]),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1{route}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = contract_client(&server);
+    let id = matador_id("42");
+    let channel = client.channel(&id);
+    let hits = channel.search("found", None).await.unwrap();
+    assert_eq!(hits[0].id, matador_id("9"));
+    assert_eq!(hits[0].content.as_deref(), Some("found"));
+    let threads = channel.threads().await.unwrap();
+    assert_eq!(threads[0].id, matador_id("7"));
+    assert_eq!(threads[0].name.as_deref(), Some("Help"));
+}
+
+#[tokio::test]
+async fn channel_reads_reject_the_whole_page_on_a_scope_mismatch() {
+    let server = MockServer::start().await;
+    let mixed = json!([{"id":"1","channel_id":"42"},{"id":"2","channel_id":"99","content":"private-marker"}]);
+    for (route, body) in [
+        ("/channels/42/messages", mixed.clone()),
+        ("/channels/42/pins", mixed.clone()),
+        ("/search", mixed),
+        (
+            "/channels/42/threads",
+            json!([{"id":"3","name":"flat","channel":{"id":"4","parent_id":"42"}}]),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1{route}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = contract_client(&server);
+    let id = matador_id("42");
+    let channel = client.channel(&id);
+    for result in [
+        client.messages(&id, MessagePage::Latest).await,
+        channel.pins().await,
+        channel.search("x", None).await,
+    ] {
+        let err = result.unwrap_err();
+        assert!(!format!("{err} {err:?}").contains("private-marker"));
+    }
+    assert!(channel.threads().await.is_err());
+}
+
+#[tokio::test]
+async fn outer_ids_cannot_override_nested_channel_references() {
+    let server = MockServer::start().await;
+    for (route, body) in [
+        (
+            "/search",
+            json!([{"channel_id":"99","message":{"id":"4","channel_id":"42"}}]),
+        ),
+        (
+            "/channels/42/threads",
+            json!([{"channel":{"id":"7","parent_id":"99"}}]),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1{route}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = contract_client(&server);
+    let id = matador_id("42");
+    let channel = client.channel(&id);
+    assert!(channel.search("x", None).await.is_err());
+    assert!(channel.threads().await.is_err());
+}
+
+#[tokio::test]
 async fn channel_writes_return_scoped_receipts_and_only_clear_selected_fields() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

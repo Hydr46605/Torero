@@ -101,6 +101,7 @@ fn ambiguous_snapshots_never_publish_a_partial_directory() {
     for servers in [
         json!([{"id":"1"},{"id":"1"}]),
         json!([{"id":"1","members":[{"user":{"id":"3"},"user_id":"4"}]}]),
+        json!([{"id":"1","members":[{"user":{"id":"3"},"roles":["7","7"]}]}]),
         json!([{"id":"1","members":[{"user":{"id":"3"}},{"user":{"id":"3"}}]}]),
         json!([{"id":"1","roles":[{"id":"2"},{"id":"2","permissions":"1"}]}]),
         json!([{"id":"1","members":[{"user":["3"]}]}]),

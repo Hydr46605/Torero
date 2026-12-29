@@ -244,6 +244,14 @@ pub(super) fn parse_member(
     if member.user_id.is_some_and(|id| id != user) {
         return Err(Error::InvalidInput("conflicting member IDs"));
     }
+    if let Some(roles) = &member.roles
+        && roles.len() > 1
+    {
+        let mut seen = HashSet::new();
+        if roles.iter().any(|role| !seen.insert(role)) {
+            return Err(Error::InvalidInput("duplicate member role"));
+        }
+    }
     Ok((user, member.roles))
 }
 
