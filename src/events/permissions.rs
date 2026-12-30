@@ -95,6 +95,20 @@ pub(super) fn rules(rows: Vec<&RawValue>) -> crate::Result<Rules> {
 }
 
 impl ServerSnapshot {
+    /// Direct flags for a listed role in one channel, without inheritance or precedence.
+    /// Returns `None` for an unknown role, channel or rule list. A known list
+    /// with no matching role yields zero flags, even if a member has the same ID.
+    pub fn role_overwrite(&self, channel: &MatadorId, role: &MatadorId) -> Option<ChannelBits> {
+        self.roles()?.get(role)?;
+        Some(
+            self.rules
+                .get(channel)?
+                .get(&(false, role.clone()))
+                .copied()
+                .unwrap_or_default(),
+        )
+    }
+
     /// Inspect one role's raw position without treating it as an authority level.
     pub fn role_position(&self, role: &MatadorId) -> Option<i64> {
         self.positions.get(role).copied()

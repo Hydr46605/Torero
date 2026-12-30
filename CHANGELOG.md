@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0] - 2026-12-30
+
+- Read one role's direct allow and deny flags with
+  `ServerSnapshot::role_overwrite(channel, role)`. Missing lists remain
+  unknown, distinct from an explicit list with no matching role. No member
+  rules, inherited permissions or precedence assumptions are included.
+
 ## [1.10.0] - 2026-12-30
 
 - Surface role names, channel descriptions, overwrite presence and optional

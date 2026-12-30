@@ -270,7 +270,12 @@ fn bot_conflicts(cache: &ServerCache, ids: &InteractionContextIds)
 }
 ```
 
-`None` means the overwrite list was unavailable. An empty mask means no
+To inspect a single listed role rather than a member's combined rules,
+use `snapshot.role_overwrite(&channel, &role)`. A missing role, channel or
+rule list returns `None`; a known list without that role returns zero flags.
+The result describes the direct rule, not effective access.
+
+For the member report, `None` means the overwrite list was unavailable. An empty mask means no
 observed conflict, not permission to act. `report.actor` is independent of
 `report.bot`. Positions are raw numbers. Do not infer which end outranks
 the other, a default role, or whether a member rule overrides a role rule.

@@ -42,6 +42,10 @@ fn snapshot_distinguishes_explicit_flags_and_overwrites_from_missing_data() {
     assert_eq!(first.role_name(&role), Some("Chess"));
     assert_eq!(first.channel_description(&channel).unwrap().kind, "voice");
     assert_eq!(first.role_has_overwrites(&role), Some(true));
+    let bits = first.role_overwrite(&channel, &role).unwrap();
+    assert_eq!(bits.allow.bits(), 0);
+    assert_eq!(bits.deny.bits(), 1024);
+    assert!(first.role_overwrite(&channel, &person).is_none());
     deliver(
         &cache,
         "MEMBER_UPDATE",
@@ -55,7 +59,33 @@ fn snapshot_distinguishes_explicit_flags_and_overwrites_from_missing_data() {
     let next = cache.server(&id).unwrap();
     assert_eq!(next.member_is_bot(&person), None);
     assert_eq!(next.role_has_overwrites(&role), None);
+    let hidden = MatadorId::parse("6").unwrap();
+    assert!(next.role_overwrite(&hidden, &role).is_none());
+    assert_eq!(next.role_overwrite(&channel, &role), Some(bits));
     assert_eq!(first.member_is_bot(&person), Some(false));
+}
+
+#[test]
+fn role_overwrite_does_not_merge_member_rules_or_other_channels() {
+    let cache = ServerCache::default();
+    deliver(
+        &cache,
+        "READY",
+        json!({"servers":[{"id":"1","roles":[{"id":"3","permissions":"0"}],
+        "channels":[{"id":"5","overwrites":[
+            {"member":true,"target":"3","allow":"1","deny":"0"},
+            {"member":false,"target":"3","allow":"1024","deny":"2048"}]},
+            {"id":"6","overwrites":[]}]}]}),
+    );
+    let s = cache.server(&ServerId::parse("1").unwrap()).unwrap();
+    let id = |s| MatadorId::parse(s).unwrap();
+    let bits = s.role_overwrite(&id("5"), &id("3")).unwrap();
+    assert_eq!((bits.allow.bits(), bits.deny.bits()), (1024, 2048));
+    assert_eq!(
+        s.role_overwrite(&id("6"), &id("3")),
+        Some(Default::default())
+    );
+    assert!(s.role_overwrite(&id("7"), &id("3")).is_none());
 }
 
 #[test]
