@@ -150,7 +150,7 @@ routes, private errors and both feature configurations. Compile examples and
 README snippets, build rustdoc, audit dependencies and verify the packaged
 crate from a separate consumer. No test requires a real account.
 
-Install with `cargo add torero@1.9`. To check an archive from a GitHub release,
+Install with `cargo add torero@1.10`. To check an archive from a GitHub release,
 verify its SHA-256 against the attached checksum before unpacking it. Use
 the unpacked directory as a path dependency for offline testing.
 
@@ -158,6 +158,7 @@ the unpacked directory as a path dependency for offline testing.
 
 | Operation | Basis | Verification in Torero |
 | --- | --- | --- |
+| Bot profile banner | [Community profile fields](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L779-L790) | `set_profile_banner` sends a single-field patch with a media name. Read the bot profile back to verify acceptance. |
 | Hooks, Home, activity and listings | [Community request and response shapes](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt) | Mock paths and receipts only. The reference does not confirm successful bot reads of posts or likes. |
 | Server edits, role and channel ordering, filters and nicknames | [Community request fields](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L981-L1191) | Mock requests only. The reference did not complete the reorder operations with a bot. |
 | Owner, numeric role positions and channel overwrites | [Community types](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L1291-L1368) | Synthetic integer positions and decimal masks. Rank direction, default roles, inheritance and precedence are not confirmed. |
@@ -180,7 +181,7 @@ Torero does not use an end-user credential or assume a bot can perform those edi
 ## Known gaps
 
 The [bot route audit](bot-audit.md) compares method and path pairs and lists
-the 36 operations not exposed by Torero 1.9.x.
+the 36 operations missing at that audit's baseline.
 
 The [community bot client](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/matador/bot.py)
 is evidence for individual contracts, not an official list of bot rights.

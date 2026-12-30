@@ -1,10 +1,13 @@
 # Changelog
 
-## [1.10.0] - 2026-12-29
+## [1.10.0] - 2026-12-30
 
 - Surface role names, channel descriptions, overwrite presence and optional
   member bot flags without assuming permission precedence.
 - Send role membership changes and role/channel creation only once.
+- Read the bot's optional profile banner and set it from an uploaded media
+  name with `Client::set_profile_banner`. Existing `ProfilePatch` literals
+  continue to compile without a new field.
 
 ## [1.9.5] - 2026-12-29
 

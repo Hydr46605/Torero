@@ -39,6 +39,34 @@ async fn built_in_avatar_updates_only_the_bot_avatar() {
 }
 
 #[tokio::test]
+async fn banner_patch_is_scoped_to_the_bot_and_never_replayed() {
+    let server = MockServer::start().await;
+    let client = contract_client(&server);
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/me"))
+        .and(body_json(json!({"banner":"u-cover"})))
+        .respond_with(ResponseTemplate::new(429))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"7","banner":"u-old"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let media = Avatar::named("u-cover").unwrap();
+    assert!(matches!(
+        client.set_profile_banner(&media).await,
+        Err(Error::MatadorApi { status: 429, .. })
+    ));
+    assert_eq!(
+        client.profile().await.unwrap().banner.as_deref(),
+        Some("u-old")
+    );
+}
+
+#[tokio::test]
 async fn image_upload_is_raw_and_does_not_mutate_the_profile() {
     for (mime, image) in [
         ("image/png", b"\x89PNG\r\n\x1a\n".as_slice()),

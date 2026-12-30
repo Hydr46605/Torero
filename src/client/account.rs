@@ -23,6 +23,16 @@ impl Client {
         Ok(())
     }
 
+    /// Set only the signed-in bot's profile banner from a media receipt.
+    /// This does not edit a server or the application listing. Never retried.
+    pub async fn set_profile_banner(&self, media: &Avatar) -> Result<()> {
+        let request = RequestSpec::new(Method::PATCH, "/me", "/me")
+            .private_once()
+            .json(&serde_json::json!({"banner": media}))?;
+        self.send(request).await?;
+        Ok(())
+    }
+
     /// Upload image bytes without changing the current avatar. Format detection
     /// checks the file signature only; Matador validates the image itself.
     pub async fn upload_avatar(&self, image: Vec<u8>) -> Result<Avatar> {

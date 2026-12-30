@@ -19,6 +19,7 @@ pub struct Profile {
     pub status: Option<String>,
     pub presence: Option<String>,
     pub avatar: Option<String>,
+    pub banner: Option<String>,
 }
 
 /// A built-in picture name or a name returned by [`crate::Client::upload_avatar`].

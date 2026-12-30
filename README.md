@@ -29,7 +29,7 @@ portal, never a personal session.
 In a Rust binary project, run:
 
 ```sh
-cargo add torero@1.9
+cargo add torero@1.10
 cargo add tokio --features macros,rt-multi-thread
 ```
 
