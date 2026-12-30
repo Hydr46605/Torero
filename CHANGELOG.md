@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.12.0] - 2026-12-30
+
+- Compare a channel's permission overwrites against an expected list with
+  `ServerSnapshot::matches_channel_overwrites`. The comparison is exact:
+  rule count, member and target, allow and deny must all match, and missing
+  or duplicate rules never pass, member rules included. Read-only: it
+  compares the stored rules and never computes effective access or
+  inheritance.
+- Create a private text channel in one request with
+  `Server::create_text_channel`, sending the parent and every permission
+  overwrite from the first moment. The receipt must match the request exactly;
+  an uncertain or unexpected receipt is an error, never a silent retry.
+- Read fresh role evidence for one member with `Member::roles`. Hidden or
+  mismatched evidence is an error, never an empty list.
+
 ## [1.11.0] - 2026-12-30
 
 - Read one role's direct allow and deny flags with

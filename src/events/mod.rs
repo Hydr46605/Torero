@@ -103,6 +103,21 @@ fn envelope(text: &str) -> Result<Envelope<'_>> {
     Ok(serde_json::from_str(text)?)
 }
 
+/// Role evidence from one member lookup. A hidden role list is unknown, never empty.
+pub(crate) fn member_roles(
+    server: &ServerId,
+    person: &MatadorId,
+    raw: &RawValue,
+) -> Result<Vec<MatadorId>> {
+    let parsed = snapshot::parse_member(server, raw)?;
+    if parsed.id != *person {
+        return Err(crate::Error::InvalidInput("unexpected member identity"));
+    }
+    parsed
+        .roles
+        .ok_or(crate::Error::InvalidInput("member roles unavailable"))
+}
+
 pub(super) fn session_event(
     text: &str,
     snapshots: bool,

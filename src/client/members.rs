@@ -67,6 +67,21 @@ pub struct Member<'a> {
 }
 
 impl Member<'_> {
+    /// Fresh role evidence from the server, not a cached snapshot. Requires
+    /// the server members toggle; hidden or mismatched evidence is an error.
+    pub async fn roles(&self) -> Result<Vec<MatadorId>> {
+        let path = format!("/servers/{}/members/{}", self.server.id, self.person);
+        let raw: Box<serde_json::value::RawValue> = self
+            .server
+            .client
+            .decode(
+                RequestSpec::new(Method::GET, "/servers/{server}/members/{person}", path)
+                    .private_once(),
+            )
+            .await?;
+        crate::events::member_roles(self.server.id, &self.person, &raw)
+    }
+
     /// Set a nonempty server nickname without changing account profile fields.
     pub async fn set_nickname(&self, nick: &str) -> Result<()> {
         let path = format!("/servers/{}/members/{}", self.server.id, self.person);

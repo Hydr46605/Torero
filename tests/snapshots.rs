@@ -114,3 +114,54 @@ fn ambiguous_snapshots_never_publish_a_partial_directory() {
         assert!(!format!("{error:?} {error}").contains("private-marker"));
     }
 }
+
+#[test]
+fn matches_channel_overwrites_requires_exact_rules() {
+    use torero::resources::{Overwrite, Target};
+    let text = ready(json!([{"id":"1","channels":[{"id":"8","overwrites":[
+            {"target":"1","member":false,"allow":"0","deny":"1024"},
+            {"target":"60","member":false,"allow":"3072","deny":"0"},
+            {"target":"77","member":true,"allow":"3072","deny":"0"}]}],
+        "roles":[{"id":"60","permissions":"0"}],
+        "members":[{"user":{"id":"77"},"roles":["60"]}]}]));
+    let GatewayEvent::Ready(full) = parse_with_snapshots(&text).unwrap() else {
+        panic!()
+    };
+    let snapshot = full.server(&ServerId::parse("1").unwrap()).unwrap();
+    let channel = MatadorId::parse("8").unwrap();
+    let everyone = MatadorId::parse("1").unwrap();
+    let staff = MatadorId::parse("60").unwrap();
+    let bot = MatadorId::parse("77").unwrap();
+    let rule = |target: Target, allow: u64, deny: u64| {
+        Overwrite::new(target, P::from_bits(allow), P::from_bits(deny)).unwrap()
+    };
+    let exact = vec![
+        rule(Target::Role(everyone.clone()), 0, 1024),
+        rule(Target::Role(staff.clone()), 3072, 0),
+        rule(Target::Member(bot.clone()), 3072, 0),
+    ];
+    assert!(snapshot.matches_channel_overwrites(&channel, &exact));
+    let mut reordered = exact.clone();
+    reordered.swap(0, 2);
+    assert!(snapshot.matches_channel_overwrites(&channel, &reordered));
+    for wrong in [
+        exact[..2].to_vec(),
+        [exact.clone(), vec![rule(Target::Member(bot.clone()), 1, 0)]].concat(),
+        {
+            let mut drifted = exact.clone();
+            drifted[1] = rule(Target::Role(staff.clone()), 3072, 8);
+            drifted
+        },
+        {
+            let mut drifted = exact.clone();
+            drifted[0] = rule(Target::Member(everyone.clone()), 0, 1024);
+            drifted
+        },
+    ] {
+        assert!(!snapshot.matches_channel_overwrites(&channel, &wrong));
+    }
+    let mut duplicate = exact.clone();
+    duplicate.push(exact[0].clone());
+    assert!(!snapshot.matches_channel_overwrites(&channel, &duplicate));
+    assert!(!snapshot.matches_channel_overwrites(&MatadorId::parse("9").unwrap(), &exact));
+}

@@ -114,6 +114,36 @@ impl ServerSnapshot {
         self.positions.get(role).copied()
     }
 
+    /// Exact comparison of one channel's overwrite list with an expected set.
+    /// False on a hidden list, extra or missing rules, duplicates in the
+    /// expectation or any bit mismatch. Never an authorization decision.
+    pub fn matches_channel_overwrites(
+        &self,
+        channel: &MatadorId,
+        expected: &[crate::resources::Overwrite],
+    ) -> bool {
+        let Some(rules) = self.rules.get(channel) else {
+            return false;
+        };
+        if rules.len() != expected.len() {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for overwrite in expected {
+            let key = (overwrite.member, overwrite.target.clone());
+            if !seen.insert(key.clone()) {
+                return false;
+            }
+            let Some(bits) = rules.get(&key) else {
+                return false;
+            };
+            if bits.allow != overwrite.allow || bits.deny != overwrite.deny {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Look up only this server's channel and this member's explicitly listed roles.
     pub fn role_evidence(
         &self,

@@ -117,9 +117,9 @@ pub enum Target {
 #[derive(Clone, Debug, Serialize)]
 pub struct Overwrite {
     pub(crate) target: MatadorId,
-    member: bool,
-    allow: PermissionMask,
-    deny: PermissionMask,
+    pub(crate) member: bool,
+    pub(crate) allow: PermissionMask,
+    pub(crate) deny: PermissionMask,
 }
 
 impl Overwrite {

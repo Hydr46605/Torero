@@ -300,6 +300,36 @@ Never build it from a partial cache. For filters, read `filter_settings`,
 inspect `get`, change a known field with `replace` and submit `replace_filters`.
 This sends the whole policy. Coordinate concurrent editors and never log it.
 
+## Open a private text channel
+
+Follow the official guide at <https://matador.chat/developers/docs>, sections
+*Servers / Making a channel* and *Finding a person*. Create the channel with
+its overwrites in one request: the server ID is the everyone role, and the
+rules apply from the first moment. The receipt must repeat the exact server,
+parent, kind and rules you sent. An unknown receipt means the create may have
+happened: do not retry, check the server first.
+
+```rust,no_run
+use torero::prelude::*;
+use torero::resources::{Overwrite, Target};
+
+async fn ticket_channel(
+    client: &Client,
+    server: &ServerId,
+    category: &MatadorId,
+    requester: MatadorId,
+) -> Result<MatadorId> {
+    let everyone = MatadorId::parse(server.as_str())?;
+    let hide = Overwrite::new(Target::Role(everyone), PermissionMask::zero(), PermissionMask::VIEW_CHANNELS)?;
+    let show = Overwrite::new(Target::Member(requester), PermissionMask::VIEW_CHANNELS, PermissionMask::zero())?;
+    client.server(server).create_text_channel("ticket-1", category, &[hide, show]).await
+}
+```
+
+Check fresh role evidence with `member(person).roles()` before trusting a
+staff claim. The server members toggle must be on; a hidden list is an error,
+never proof of no roles.
+
 ## Manage a webhook
 
 Listing hooks returns metadata only. To rename an existing hook, check that

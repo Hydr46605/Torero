@@ -294,6 +294,182 @@ async fn pinned_announcement_can_be_published_without_its_previews() {
     channel.publish(&pins[0].id).await.unwrap();
 }
 
+fn ticket_rules() -> [Overwrite; 2] {
+    [
+        Overwrite::new(
+            Target::Role(matador_id("1")),
+            PermissionMask::zero(),
+            PermissionMask::VIEW_CHANNELS,
+        )
+        .unwrap(),
+        Overwrite::new(
+            Target::Member(matador_id("8")),
+            PermissionMask::VIEW_CHANNELS,
+            PermissionMask::zero(),
+        )
+        .unwrap(),
+    ]
+}
+
+fn ticket_receipt(server: &str, parent: &str, overwrites: Value) -> Value {
+    json!({
+        "id":"42","server_id":server,"parent_id":parent,"kind":"text",
+        "overwrites":overwrites,
+    })
+}
+
+fn ticket_wire_rules() -> Value {
+    json!([
+        {"target":"1","member":false,"allow":"0","deny":"1024"},
+        {"target":"8","member":true,"allow":"1024","deny":"0"},
+    ])
+}
+
+#[tokio::test]
+async fn create_text_channel_sends_exact_overwrites_once() {
+    let http = MockServer::start().await;
+    route("POST", "/servers/1/channels")
+        .and(body_json(json!({
+            "name":"ticket-7",
+            "kind":"text",
+            "parent_id":"5",
+            "overwrites":ticket_wire_rules(),
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(ticket_receipt(
+            "1",
+            "5",
+            ticket_wire_rules(),
+        )))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let client = contract_client(&http);
+    let id = client
+        .server(&server_id("1"))
+        .create_text_channel("ticket-7", &matador_id("5"), &ticket_rules())
+        .await
+        .unwrap();
+    assert_eq!(id, matador_id("42"));
+    assert_eq!(http.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn create_text_channel_rejects_unexpected_receipts() {
+    let wrong_server = ticket_receipt("2", "5", ticket_wire_rules());
+    let wrong_parent = ticket_receipt("1", "6", ticket_wire_rules());
+    let extra_grant = ticket_receipt(
+        "1",
+        "5",
+        json!([
+            {"target":"1","member":false,"allow":"0","deny":"1024"},
+            {"target":"8","member":true,"allow":"1024","deny":"0"},
+            {"target":"9","member":true,"allow":"1024","deny":"0"},
+        ]),
+    );
+    let weakened = ticket_receipt(
+        "1",
+        "5",
+        json!([
+            {"target":"1","member":false,"allow":"0","deny":"0"},
+            {"target":"8","member":true,"allow":"1024","deny":"0"},
+        ]),
+    );
+    let malformed = json!({"id":"42","server_id":"1","parent_id":"5","kind":"text"});
+    for body in [wrong_server, wrong_parent, extra_grant, weakened, malformed] {
+        let http = MockServer::start().await;
+        route("POST", "/servers/1/channels")
+            .respond_with(ResponseTemplate::new(201).set_body_json(body))
+            .expect(1)
+            .mount(&http)
+            .await;
+        let client = contract_client(&http);
+        assert!(
+            client
+                .server(&server_id("1"))
+                .create_text_channel("ticket-7", &matador_id("5"), &ticket_rules())
+                .await
+                .is_err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn create_text_channel_rejects_bad_input_before_io() {
+    let http = MockServer::start().await;
+    let client = contract_client(&http);
+    let id = server_id("1");
+    let server = client.server(&id);
+    let parent = matador_id("5");
+    let rules = ticket_rules();
+    assert!(
+        server
+            .create_text_channel(" ", &parent, &rules)
+            .await
+            .is_err()
+    );
+    assert!(
+        server
+            .create_text_channel("ticket-7", &parent, &[])
+            .await
+            .is_err()
+    );
+    let duplicated = [rules[0].clone(), rules[0].clone()];
+    assert!(
+        server
+            .create_text_channel("ticket-7", &parent, &duplicated)
+            .await
+            .is_err()
+    );
+    assert!(http.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn member_roles_return_fresh_evidence() {
+    let http = MockServer::start().await;
+    route("GET", "/servers/1/members/8")
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "user":{"id":"8","username":"Ann"},
+            "server_id":"1",
+            "roles":["42","43"],
+        })))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let client = contract_client(&http);
+    let roles = client
+        .server(&server_id("1"))
+        .member(matador_id("8"))
+        .roles()
+        .await
+        .unwrap();
+    assert_eq!(roles, vec![matador_id("42"), matador_id("43")]);
+}
+
+#[tokio::test]
+async fn member_roles_reject_mismatched_or_hidden_evidence() {
+    let wrong_server = json!({"user":{"id":"8"},"server_id":"2","roles":["42"]});
+    let wrong_person = json!({"user":{"id":"9"},"server_id":"1","roles":["42"]});
+    let hidden = json!({"user":{"id":"8"},"server_id":"1"});
+    let malformed = json!({"server_id":"1","roles":["42"]});
+    for body in [wrong_server, wrong_person, hidden, malformed] {
+        let http = MockServer::start().await;
+        route("GET", "/servers/1/members/8")
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&http)
+            .await;
+        let client = contract_client(&http);
+        assert!(
+            client
+                .server(&server_id("1"))
+                .member(matador_id("8"))
+                .roles()
+                .await
+                .is_err()
+        );
+    }
+}
+
 #[tokio::test]
 async fn adding_one_command_never_replaces_the_catalog() {
     let http = MockServer::start().await;
